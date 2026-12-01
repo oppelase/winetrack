@@ -1,0 +1,41 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h2>{% if f.bisher %}Einsatz ändern{% else %}Einsatz von Hand eintragen{% endif %}</h2>
+<form method="post" action="/einsatz">
+  <input type="hidden" name="bisher" value="{{ f.bisher }}">
+  {% if f.bisher %}<input type="hidden" name="device" value="{{ f.device }}"><p>Schlepper: <b>{{ f.device }}</b></p>
+  {% else %}
+  <label>Schlepper <select name="device">{% for d in schlepper %}<option {% if d == f.device %}selected{% endif %}>{{ d }}</option>{% endfor %}</select></label>
+  {% endif %}
+  <label>Datum <input type="date" name="datum" value="{{ f.datum }}" required></label>
+  <label>Schlag
+    <select name="schlag_id" required>
+      <option value="">bitte wählen</option>
+      {% for s in schlaege %}<option value="{{ s.id }}" {% if f.schlag_id == s.id|string %}selected{% endif %}>{{ s.kennung }} {{ s.name }}</option>{% endfor %}
+    </select></label>
+  <br>
+  <label>Beginn <input type="time" step="1" name="beginn" value="{{ f.beginn }}" required></label>
+  <label>Ende <input type="time" step="1" name="ende" value="{{ f.ende }}" required></label>
+  <br>
+  <label>Fahrer / Person <input name="fahrer" value="{{ f.fahrer }}"></label>
+  <label>Arbeitsgang
+    <select name="arbeitsgang"><option value=""></option>
+      {% for a in arbeitsgaenge %}<option {% if a == f.arbeitsgang %}selected{% endif %}>{{ a }}</option>{% endfor %}
+      {% if f.arbeitsgang and f.arbeitsgang not in arbeitsgaenge %}<option selected>{{ f.arbeitsgang }}</option>{% endif %}
+    </select></label>
+  <label>Gerät <input name="geraet" value="{{ f.geraet }}"></label>
+  <br><label>Bemerkung <input name="bemerkung" value="{{ f.bemerkung }}" size="50"></label>
+  <p><button name="aktion" value="speichern">Speichern</button>
+     {% if f.bisher %}<button name="aktion" value="loeschen" formnovalidate>Einsatz löschen</button>{% endif %}
+     <a href="/?von={{ f.datum }}&amp;bis={{ f.datum }}">Abbrechen</a></p>
+</form>
+<p><small>Liegt das Ende vor dem Beginn, gilt es für den Folgetag (Arbeit über Mitternacht); der Einsatz
+zählt ganz zu dem Tag, an dem er beginnt. Mit dem Speichern wird dieser Tag für diesen Schlepper von der automatischen Auswertung ausgenommen,
+damit die Korrektur erhalten bleibt. Pause und Standzeit werden für den neuen Zeitraum aus der Aufzeichnung berechnet;
+leere Felder für Fahrer und Gerät werden aus den Beacons ergänzt. "{{ handarbeit }}" steht für Arbeiten ohne Schlepper.</small></p>
+<form method="post" action="/einsatz" onsubmit="return confirm('Alle Korrekturen dieses Tages verwerfen und neu berechnen?')">
+  <input type="hidden" name="device" value="{{ f.device }}"><input type="hidden" name="datum" value="{{ f.datum }}">
+  <button name="aktion" value="automatisch">Diesen Tag wieder automatisch auswerten</button>
+  <small>verwirft alle Korrekturen von Hand für {{ f.device }} am {{ f.datum }}.</small>
+</form>
+{% endblock %}

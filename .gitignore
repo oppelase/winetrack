@@ -1,0 +1,15 @@
+.env
+data/
+demo/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+sicherung/
+
+# Mehrere Betriebe auf einem Server: Zugänge und Daten der Betriebe
+mehrbetrieb/.env
+mehrbetrieb/betriebe/
+mehrbetrieb/sicherung/
+mehrbetrieb/eingang/*.caddy

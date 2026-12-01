@@ -1,0 +1,33 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h2>Sammelerfassung {% if fertig %}abgeschlossen{% else %}prüfen{% endif %}</h2>
+{% if fertig %}
+<p class="meldung">{{ gespeichert }} Einträge bestätigt{% if entwuerfe %}, {{ entwuerfe }} als Entwurf gespeichert
+(dort die rot markierten Punkte beheben){% endif %}.</p>
+{% endif %}
+<p>Tankmischung:
+{% for i in mittel_zeilen %}{% if f["mittel_" ~ i] %}<b>{{ mittel[f["mittel_" ~ i]].name if f["mittel_" ~ i] in mittel else "?" }}</b>
+{{ f["aufwand_" ~ i] or "hinterlegte Menge" }}{% if f["aufwand_" ~ i] and f["mittel_" ~ i] in mittel %} {{ mittel[f["mittel_" ~ i]].einheit }}/ha{% endif %}; {% endif %}{% endfor %}</p>
+<div class="wrap"><table>
+  <tr><th>Beginn</th><th>Schlag</th><th class="zahl">Fläche (ha)</th><th>BBCH</th><th>Anwender</th>
+      <th>Aufwand je ha</th><th>Meldungen</th><th>Ergebnis</th></tr>
+  {% for z in zeilen %}
+  <tr><td>{{ z.start_text }}</td><td>{{ z.gruppe.schlag_kennung }} {{ z.gruppe.schlag_name }}</td>
+      <td class="zahl">{{ z.formular.flaeche_ha }}</td><td>{{ z.formular.bbch }}</td><td>{{ z.formular.anwender }}</td>
+      <td>{% for i in mittel_zeilen %}{% if z.formular["mittel_" ~ i] %}{{ z.formular["aufwand_" ~ i] }}{% if not loop.last %} {% endif %}{% endif %}{% endfor %}</td>
+      <td>{% if z.fehler %}<span class="m-fehler">Fehler: {{ z.fehler }}</span>{% endif %}
+          {% for m in z.meldungen %}<div class="m-{{ m.stufe }}">{{ {"fehler": "Fehler", "warnung": "Achtung", "info": "Info"}[m.stufe] }}: {{ m.text }}</div>{% endfor %}</td>
+      <td>{{ z.ergebnis or ("bereit" if z.bestaetigbar else "wird Entwurf") }}</td></tr>
+  {% else %}<tr><td colspan="8">Die ausgewählten Einsätze sind inzwischen erfasst.</td></tr>{% endfor %}
+</table></div>
+{% if not fertig and zeilen %}
+<form method="post" action="/pflanzenschutz/sammel">
+  {% for z in zeilen %}<input type="hidden" name="auswahl" value="{{ z.schluessel }}">{% endfor %}
+  {% for k, v in f.items() %}{% if k != "aktion" %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+  <button name="aktion" value="bestaetigen">Alle bestätigen</button>
+  <a href="/pflanzenschutz">Abbrechen</a>
+  <br><small>Einträge mit Fehlern werden als Entwurf gespeichert und lassen sich dort einzeln korrigieren.
+  Bestätigte Einträge sind gesperrt und lassen sich nur noch mit Begründung stornieren.</small>
+</form>
+{% else %}<p><a class="knopf" href="/pflanzenschutz">Zurück zur Übersicht</a></p>{% endif %}
+{% endblock %}

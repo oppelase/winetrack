@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wine-Track</title>
+<link rel="stylesheet" href="/static/stil.css?v={{ version }}">
+</head>
+<body>
+{% set ich = request.state.benutzer %}
+<header class="kopf">
+  <div class="kopf-innen">
+    <p class="marke"><a href="/">Wine-Track</a>
+      <small>{% if betriebsart == "bio" %}Bio-Betrieb · {% endif %}Version {{ version }}</small></p>
+    {% if ich %}<form method="post" action="/abmelden" class="konto">
+      <span>{{ ich.name }} ({{ ich.rolle_text }})</span>
+      {% if ich.id is not none %}<a href="/konto">Mein Konto</a>{% endif %}
+      <button>Abmelden</button></form>{% endif %}
+  </div>
+  {% if ich %}<nav>
+    <a href="/" class="{{ 'aktiv' if seite == 'uebersicht' }}">Einsätze</a>
+    <a href="/karte" class="{{ 'aktiv' if seite == 'karte' }}">Karte</a>
+    <a href="/pflanzenschutz" class="{{ 'aktiv' if seite == 'pflanzenschutz' }}">Pflanzenschutz</a>
+    <a href="/bilanz" class="{{ 'aktiv' if seite == 'bilanz' }}">Jahresbilanz</a>
+    <a href="/mittel" class="{{ 'aktiv' if seite == 'mittel' }}">Mittel</a>
+    <a href="/bbch" class="{{ 'aktiv' if seite == 'bbch' }}">BBCH-Stand</a>
+    <a href="/beacons" class="{{ 'aktiv' if seite == 'beacons' }}">Fahrer &amp; Geräte</a>
+    {% if ich and ich.chef %}<a href="/benutzer" class="{{ 'aktiv' if seite == 'benutzer' }}">Benutzer</a>{% endif %}
+  </nav>{% endif %}
+</header>
+<div class="inhalt">
+{# Meldungen zum Betrieb sieht nur, wer angemeldet ist #}
+{% set st = request.app.state.hintergrund.status() if ich else none %}
+{% if st %}
+{% if st.auswertung_offen %}<p class="hinweis-box">Auswertung läuft im Hintergrund: noch {{ st.auswertung_offen }} {{ "Tag" if st.auswertung_offen == 1 else "Tage" }}. Die Zahlen sind bis dahin nicht vollständig; Seite später neu laden.</p>{% endif %}
+{% if st.sicherung_fehler %}<p class="fehler">Datensicherung fehlgeschlagen ({{ st.sicherung_fehler }}).</p>
+{% elif not st.sicherung_aktiv %}<p class="hinweis-box">Die automatische Datensicherung ist nicht eingerichtet.</p>
+{% elif st.sicherung_veraltet %}<p class="hinweis-box">Die letzte Datensicherung ist älter als zwei Tage.</p>{% endif %}
+{% endif %}
+{% if request.query_params.get("gesichert") %}<p class="meldung">Datensicherung erstellt.</p>{% endif %}
+{% if meldung %}<p class="meldung">{{ meldung }}</p>{% endif %}
+{% if fehler %}<p class="fehler">{{ fehler }}</p>{% endif %}
+{% block inhalt %}{% endblock %}
+</div>
+{% if st %}<footer>
+  <div class="fuss-innen"><form method="post" action="/sicherung">
+    <small>Letzte Datensicherung: {{ st.letzte_sicherung.replace("T", " ") if st.letzte_sicherung else "keine" }}</small>
+    {% if st.sicherung_aktiv %}<button>Jetzt sichern</button>{% endif %}
+  </form></div>
+</footer>{% endif %}
+</body>
+</html>

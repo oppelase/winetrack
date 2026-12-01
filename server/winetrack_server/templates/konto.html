@@ -1,0 +1,13 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h2>Mein Konto</h2>
+<p>Angemeldet als <b>{{ ich.name }}</b>, Rolle {{ ich.rolle_text }}.</p>
+<h2>Passwort ändern</h2>
+<form method="post" action="/konto">
+  <p><label>Bisheriges Passwort <input type="password" name="bisher" autocomplete="current-password" required></label></p>
+  <p><label>Neues Passwort <input type="password" name="neu" autocomplete="new-password" minlength="{{ min }}" required></label>
+  <label>Wiederholen <input type="password" name="wiederholung" autocomplete="new-password" minlength="{{ min }}" required></label></p>
+  <button>Passwort ändern</button>
+  <small>Mindestens {{ min }} Zeichen. Danach sind alle anderen Geräte abgemeldet.</small>
+</form>
+{% endblock %}

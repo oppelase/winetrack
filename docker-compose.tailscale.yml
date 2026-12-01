@@ -1,0 +1,45 @@
+# Betrieb über Tailscale: kein offener Port am Router, der Server ist nicht aus dem
+# Internet erreichbar. Statt der docker-compose.yml (Caddy, öffentliche Domain) starten mit
+#
+#   docker compose -f docker-compose.tailscale.yml up -d --build
+#
+# Erreichbar ist der Server dann nur für Geräte im eigenen Tailscale-Netz unter
+# https://<TS_HOSTNAME>.<name-des-netzes>.ts.net  (Einrichtung: README, "Tailscale").
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    restart: unless-stopped
+    hostname: ${TS_HOSTNAME:-winetrack}
+    environment:
+      # Für die erste Anmeldung nötig; danach merkt sich der Container sein Gerät, und der
+      # Schlüssel kann aus der .env entfernt werden. Ohne Schlüssel meldet sich ein neuer
+      # Container nicht an und startet immer wieder neu.
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_AUTH_ONCE: "true"
+      TS_HOSTNAME: ${TS_HOSTNAME:-winetrack}
+      TS_STATE_DIR: /var/lib/tailscale
+      # HTTPS mit Zertifikat von Tailscale, weitergereicht an den Server (tailscale/serve.json)
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale_zustand:/var/lib/tailscale
+      - ./tailscale:/config:ro
+
+  winetrack:
+    build: ./server
+    restart: unless-stopped
+    env_file: .env
+    # Der Server teilt sich das Netz mit dem Tailscale-Container und hat keinen eigenen
+    # Anschluss nach außen: Er ist ausschließlich über Tailscale erreichbar.
+    network_mode: service:tailscale
+    depends_on:
+      tailscale:
+        condition: service_started
+        restart: true   # startet Tailscale neu, braucht auch der Server ein neues Netz
+    volumes:
+      - ./data:/data
+      # Ziel der Datensicherung. Am besten ein anderes Laufwerk oder ein NAS,
+      # z. B. WINETRACK_SICHERUNG_ORDNER=/mnt/nas/winetrack in der .env
+      - ${WINETRACK_SICHERUNG_ORDNER:-./sicherung}:/sicherung
+
+volumes:
+  tailscale_zustand:

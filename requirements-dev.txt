@@ -1,0 +1,9 @@
+-r server/requirements.txt
+pytest>=8
+requests>=2.31
+ruff>=0.6
+mypy>=1.10
+# Hardware-Bibliotheken des Loggers in den Versionen aus logger/requirements.txt, damit die
+# Tests gegen die echten Schnittstellen laufen (mit simulierten Pins, ohne Bluetooth-Gerät).
+bleak==3.1.0
+gpiozero==2.0.1.post3

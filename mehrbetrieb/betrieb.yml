@@ -1,0 +1,25 @@
+# Ein Betrieb: eigenes Wine-Track, eigene Datenbank, eigene Zugänge.
+# Nicht von Hand starten, sondern über  python3 verwalten.py  (setzt BETRIEB).
+services:
+  winetrack:
+    build: ../server
+    # Je Betrieb ein eigenes Image: Das Update eines Betriebs ändert nicht, womit ein
+    # anderer beim nächsten Neustart läuft.
+    image: winetrack-server:${BETRIEB}
+    restart: unless-stopped
+    env_file: betriebe/${BETRIEB:?nur ueber verwalten.py starten}/.env
+    expose:
+      - "8080"
+    volumes:
+      - ./betriebe/${BETRIEB}/data:/data
+      # am besten ein anderes Laufwerk oder ein Speicher außer Haus (SICHERUNG_BASIS in .env)
+      - ${SICHERUNG_BASIS:-./sicherung}/${BETRIEB}:/sicherung
+    networks:
+      eingang:
+        aliases:
+          - wt-${BETRIEB}
+
+networks:
+  eingang:
+    external: true
+    name: winetrack-eingang

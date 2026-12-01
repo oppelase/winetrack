@@ -1,0 +1,24 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h2>Jahresbilanz Pflanzenschutz {{ jahr }}</h2>
+<form method="get">
+  <label>Jahr <input type="number" name="jahr" value="{{ jahr }}" min="2000" max="2100"></label>
+  <button>Anzeigen</button>
+  <a href="/bilanz.csv?jahr={{ jahr }}">Als CSV laden</a>
+</form>
+<div class="wrap"><table>
+  <tr><th>Schlag</th><th>Name</th><th class="zahl">Anwendungen</th><th class="zahl">Reinkupfer (kg/ha)</th>
+      <th>Letzte Anwendung</th><th>Lese frühestens ab</th><th>Mittel</th></tr>
+  {% for z in zeilen %}
+  <tr><td>{{ z.kennung }}</td><td>{{ z.name }}</td><td class="zahl">{{ z.anwendungen }}</td>
+      <td class="zahl {{ 'warn' if z.ueber_grenze }}">{{ "%.3f"|format(z.kupfer_kg_ha)|replace(".", ",") }}</td>
+      <td>{{ z.letzte }}</td>
+      <td>{% if z.lese_ab %}{{ z.lese_ab.strftime("%d.%m.%Y") }}{% if z.lese_ab > heute %} <span class="hinweis">Wartezeit läuft</span>{% endif %}{% endif %}</td>
+      <td>{{ z.mittel_text }}</td></tr>
+  {% else %}<tr><td colspan="7">Keine bestätigten Anwendungen in {{ jahr }}.</td></tr>{% endfor %}
+</table></div>
+<p><small>Gezählt werden bestätigte Einträge je Schlagkennung, auch über einen neuen Flächenimport hinweg.
+Reinkupfer ist die Summe der Aufwandmengen je ha{% if grenze is not none %}; rot ab der eingestellten Grenze von
+{{ "%g"|format(grenze) }} kg/ha{% endif %}. Das Lesedatum ergibt sich aus den hinterlegten Wartezeiten;
+verbindlich bleiben Gebrauchsanleitung und Zulassung.</small></p>
+{% endblock %}

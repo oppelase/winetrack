@@ -1,0 +1,107 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h2>{% if gesperrt %}Pflanzenschutz-Eintrag ({{ "bestätigt" if anwendung.status == "bestaetigt" else "storniert" }})
+    {% elif f.id %}Entwurf bearbeiten{% else %}Pflanzenschutz erfassen{% endif %}</h2>
+
+{% if meldungen %}
+<ul>
+  {% for m in meldungen %}<li class="m-{{ m.stufe }}">{{ {"fehler": "Fehler", "warnung": "Achtung", "info": "Info"}[m.stufe] }}: {{ m.text }}</li>{% endfor %}
+</ul>
+{% endif %}
+
+<form method="post" action="/pflanzenschutz/eintrag" id="anwendung">
+<fieldset {% if gesperrt %}disabled{% endif %}>
+  <input type="hidden" name="id" value="{{ f.id }}">
+  <input type="hidden" name="device" value="{{ f.device }}">
+  <label>Schlag
+    <select name="schlag_id" required>
+      <option value="">bitte wählen</option>
+      {% for s in schlaege %}<option value="{{ s.id }}" {% if f.schlag_id == s.id|string %}selected{% endif %}>{{ s.kennung }} {{ s.name }} ({{ "%.2f"|format(s.flaeche_ha) }} ha)</option>{% endfor %}
+    </select></label>
+  <label>Datum <input type="date" name="datum" value="{{ f.datum }}" required></label>
+  <label>Beginn <input type="time" name="beginn" value="{{ f.beginn }}" required></label>
+  <label>Ende <input type="time" name="ende" value="{{ f.ende }}" required></label>
+  <br>
+  <label>Behandelte Fläche (ha) <input name="flaeche_ha" id="flaeche" value="{{ f.flaeche_ha }}" size="7" inputmode="decimal"></label>
+  <label>Anwender <input name="anwender" value="{{ f.anwender }}"></label>
+  <label>BBCH <input name="bbch" id="bbch" value="{{ f.bbch }}" size="3" inputmode="numeric"></label>
+  {% if bbch_hinweis %}<small>{{ bbch_hinweis }}</small>{% endif %}
+  <br><small>Liegt das Ende vor dem Beginn, gilt es für den Folgetag (Spritzen über Mitternacht).</small>
+  {% if f.device %}<br><small>Aus GPS-Einsatz von {{ f.device }}. Vorgeschlagen ist die ganze Schlagfläche laut Antrag;
+     bei Teilbehandlung bitte anpassen. Stimmt der Schlag nicht, zuerst den Einsatz unter "Einsätze" über
+     "Ändern" berichtigen: Als erfasst gilt ein Einsatz nur durch einen Eintrag für denselben Schlag.</small>{% endif %}
+
+  <table style="margin-top:.8rem; max-width: 46rem">
+    <tr><th>Mittel</th><th>Aufwand je ha</th><th class="zahl">Gesamt</th></tr>
+    {% for i in zeilen %}
+    <tr>
+      <td><select name="mittel_{{ i }}" data-zeile="{{ i }}" class="mittelwahl">
+        <option value=""></option>
+        {% for m in mittel %}<option value="{{ m.id }}" {% if f["mittel_" ~ i] == m.id|string %}selected{% endif %}>{{ m.name }}{% if m.zulassungsnr %} ({{ m.zulassungsnr }}){% endif %}{% if not m.aktiv %} – inaktiv{% endif %}{% if betriebsart == "bio" and not m.bio %} – nicht Bio{% endif %}</option>{% endfor %}
+      </select></td>
+      <td><input name="aufwand_{{ i }}" id="aufwand_{{ i }}" value="{{ f['aufwand_' ~ i] }}" size="7" inputmode="decimal">
+          <span id="einheit_{{ i }}"></span></td>
+      <td class="zahl" id="gesamt_{{ i }}"></td>
+    </tr>
+    {% endfor %}
+  </table>
+  <small>Leere Aufwandfelder werden mit der hinterlegten Menge des Mittels vorbelegt
+  (bei konventionellen Mitteln mit Faktor nach BBCH).</small>
+  <br><label>Bemerkung <input name="bemerkung" value="{{ f.bemerkung }}" size="50"></label>
+  <p>
+    <button name="aktion" value="pruefen">Prüfen</button>
+    <button name="aktion" value="entwurf">Als Entwurf speichern</button>
+    <button name="aktion" value="bestaetigen">Bestätigen</button>
+  </p>
+  <small>Bestätigte Einträge sind gesperrt und lassen sich nur noch mit Begründung stornieren.</small>
+</fieldset>
+</form>
+
+{% if anwendung and anwendung.status != "storniert" %}
+<form method="post" action="/pflanzenschutz/stornieren">
+  <input type="hidden" name="id" value="{{ anwendung.id }}">
+  {% if anwendung.status == "bestaetigt" %}
+  <label>Grund <input name="grund" required size="40"></label>
+  <button>Stornieren</button>
+  {% else %}
+  <button>Entwurf löschen</button>
+  {% endif %}
+</form>
+{% endif %}
+{% if anwendung and anwendung.bestaetigt_von %}<p><small>Bestätigt von {{ anwendung.bestaetigt_von }}.</small></p>{% endif %}
+{% if anwendung and anwendung.status == "storniert" %}<p>Storniert{% if anwendung.storniert_von %} von {{ anwendung.storniert_von }}{% endif %}: {{ anwendung.storno_grund }}</p>{% endif %}
+
+<script>
+// Rechnet beim Auswählen eines Mittels den Vorschlag und die Gesamtmenge sofort aus.
+const MITTEL = {{ mittel_json|safe }};
+function faktor(m, bbch) {
+  if (!m.faktoren.length) return 1;
+  if (isNaN(bbch)) return null;
+  let f = m.faktoren[0][1];
+  for (const [ab, wert] of m.faktoren) if (ab <= bbch) f = wert;
+  return f;
+}
+function zahl(text) { return parseFloat(String(text).replace(",", ".")); }
+function aktualisiere(fuellen) {
+  const bbch = parseInt(document.getElementById("bbch").value, 10);
+  const flaeche = zahl(document.getElementById("flaeche").value);
+  document.querySelectorAll(".mittelwahl").forEach(function (wahl) {
+    const i = wahl.dataset.zeile, m = MITTEL[wahl.value];
+    const feld = document.getElementById("aufwand_" + i);
+    document.getElementById("einheit_" + i).textContent = m ? m.einheit + "/ha" : "";
+    if (m && fuellen === i && feld.value === "" && m.grund !== null) {
+      const f = faktor(m, bbch);
+      if (f !== null) feld.value = String(Math.round(m.grund * f * 10000) / 10000).replace(".", ",");
+    }
+    const aufwand = zahl(feld.value);
+    document.getElementById("gesamt_" + i).textContent =
+      m && !isNaN(aufwand) && !isNaN(flaeche) ? (aufwand * flaeche).toFixed(2).replace(".", ",") + " " + m.einheit : "";
+  });
+}
+document.querySelectorAll(".mittelwahl").forEach(function (wahl) {
+  wahl.addEventListener("change", function () { aktualisiere(wahl.dataset.zeile); });
+});
+document.getElementById("anwendung").addEventListener("input", function () { aktualisiere(null); });
+aktualisiere(null);
+</script>
+{% endblock %}

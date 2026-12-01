@@ -1,0 +1,28 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h2>BBCH-Stand eintragen</h2>
+<form method="post" action="/bbch">
+  <label>Datum <input type="date" name="datum" value="{{ heute }}" required></label>
+  <label>Schlag
+    <select name="schlag_id">
+      <option value="">alle Schläge</option>
+      {% for s in schlaege %}<option value="{{ s.id }}">{{ s.kennung }} {{ s.name }}</option>{% endfor %}
+    </select></label>
+  <label>BBCH <input name="bbch" size="3" inputmode="numeric" required></label>
+  <button>Speichern</button>
+</form>
+<p><small>Am besten etwa einmal pro Woche den Stand für den ganzen Betrieb eintragen und nur abweichende Lagen
+einzeln. Für Pflanzenschutz-Einträge wird der jüngste Stand der letzten 14 Tage vorgeschlagen, ersatzweise der Stand
+am selben Tag des Vorjahres. Wichtige Stadien im Weinbau: 09 Knospenaufbruch, 15 fünf Blätter entfaltet,
+57 Gescheine voll entwickelt, 65 Vollblüte, 71 Fruchtansatz, 77 Traubenschluss, 81 Reifebeginn, 89 Lesereife.</small></p>
+
+<h2>Einträge</h2>
+<div class="wrap"><table>
+  <tr><th>Datum</th><th>Schlag</th><th>BBCH</th><th></th></tr>
+  {% for e in liste %}
+  <tr><td>{{ e.datum }}</td><td>{{ (e.kennung ~ " " ~ e.name) if e.schlag_id else "alle Schläge" }}</td><td>{{ e.bbch }}</td>
+      <td><form method="post" action="/bbch" style="margin:0"><input type="hidden" name="id" value="{{ e.id }}">
+          <button name="aktion" value="loeschen">Löschen</button></form></td></tr>
+  {% else %}<tr><td colspan="4">Noch keine Einträge.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

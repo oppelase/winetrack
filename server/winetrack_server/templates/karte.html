@@ -1,0 +1,38 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<form method="get">
+  <label>Schlepper <select name="device">{% for d in schlepper %}<option {% if d == device %}selected{% endif %}>{{ d }}</option>{% endfor %}</select></label>
+  <label>Tag <input type="date" name="tag" value="{{ tag }}"></label>
+  <button>Anzeigen</button>
+  <a href="/karte?device={{ device|urlencode }}&amp;tag={{ davor }}">◀ Tag davor</a>
+  <a href="/karte?device={{ device|urlencode }}&amp;tag={{ danach }}">Tag danach ▶</a>
+</form>
+{% if k.leer %}
+<p>Für {{ device or "diesen Schlepper" }} gibt es am {{ tag }} keine Aufzeichnung.</p>
+{% else %}
+<p><small>{{ k.punkte }} Positionen von {{ k.beginn }} bis {{ k.schluss }} Uhr{% if k.ohne_rtk > 0.01 %},
+davon {{ "%.0f"|format(k.ohne_rtk * 100) }} % ohne RTK{% endif %}. Farbig: Einsätze, grau: Fahrten.
+Norden ist oben.</small></p>
+<svg viewBox="0 0 {{ k.breite }} {{ k.hoehe }}" style="width:100%; max-height:75vh; border:1px solid #ddd; background:#fafaf7"
+     role="img" aria-label="Fahrspur und Schläge">
+  {% for s in k.flaechen %}<path d="{{ s.pfad }}" fill="#dfe8c8" fill-rule="evenodd" stroke="#7a8a50" stroke-width="1" vector-effect="non-scaling-stroke"><title>{{ s.kennung }} {{ s.name }}</title></path>
+  {% endfor %}
+  {% for l in k.linien %}<polyline points="{{ l.punkte }}" fill="none" stroke="{{ l.farbe }}" stroke-width="{{ 1.2 if l.einsatz is none else 2 }}" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+  {% endfor %}
+  {% for s in k.flaechen %}<text x="{{ s.x }}" y="{{ s.y }}" font-size="{{ k.schrift }}" text-anchor="middle" fill="#333" stroke="#fff" stroke-width="{{ k.schrift / 6 }}" paint-order="stroke">{{ s.kennung }}</text>
+  {% endfor %}
+</svg>
+{% endif %}
+<h2>Einsätze an diesem Tag</h2>
+<div class="wrap"><table>
+  <tr><th></th><th>Schlag</th><th>Start</th><th>Ende</th><th>Fahrer</th><th>Arbeitsgang</th><th>Gerät</th><th>Hinweise</th><th></th></tr>
+  {% for e in k.einsaetze %}
+  <tr><td><span style="display:inline-block;width:1.2rem;height:.6rem;background:{{ e.farbe }}"></span></td>
+      <td>{{ e.schlag_kennung }} {{ e.schlag_name }}</td><td>{{ e.start_text }}</td><td>{{ e.ende_text }}</td>
+      <td>{{ e.fahrer or "" }}</td><td>{{ e.arbeitsgang }}</td><td>{{ e.geraet or "" }}</td>
+      <td>{{ e.hinweise|replace(",", ", ") }}</td>
+      <td><a href="/einsatz?device={{ e.device|urlencode }}&amp;zeit={{ e.zeit }}">Ändern</a></td></tr>
+  {% else %}<tr><td colspan="9">Keine Einsätze.</td></tr>{% endfor %}
+</table></div>
+<p><a class="knopf" href="/einsatz?device={{ device|urlencode }}&amp;tag={{ tag }}">Einsatz von Hand eintragen</a></p>
+{% endblock %}

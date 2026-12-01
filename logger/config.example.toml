@@ -1,0 +1,54 @@
+# Wine-Track Logger - Beispielkonfiguration
+# Kopieren nach /etc/winetrack/logger.toml und anpassen (Rechte: chmod 600).
+
+[logger]
+device = "schlepper1"                      # muss am Server in WINETRACK_GERAETE stehen
+daten = "/var/lib/winetrack"               # Ablage der Log-Dateien
+server_url = "https://winetrack.example.de"
+# Über Tailscale: der Name des Servers im eigenen Netz, z. B.
+# server_url = "https://winetrack.mein-netz.ts.net"
+api_schluessel = "HIER-DEN-SCHLUESSEL-DES-LOGGERS-EINTRAGEN"
+upload_intervall_s = 120                   # so oft wird ein Upload versucht
+rotation_s = 900                           # alle 15 Minuten eine neue Datei
+
+[gnss]
+port = "/dev/ttyACM0"                      # RTK-Empfänger am USB-Anschluss
+# Besser den festen Namen eintragen (ls /dev/serial/by-id/), dann wird der Empfänger
+# auch nach kurzem Abziehen wiedergefunden.
+baud = 115200
+
+# Korrekturdaten (SAPOS Baden-Württemberg). Zugangsdaten und Mountpoint aus der
+# eigenen SAPOS-Registrierung übernehmen. Abschnitt weglassen = Betrieb ohne RTK.
+[ntrip]
+host = "HOST-AUS-DER-SAPOS-ANMELDUNG"
+port = 2101
+mountpoint = "MOUNTPOINT-AUS-DER-SAPOS-ANMELDUNG"
+benutzer = "BENUTZERNAME"
+passwort = "PASSWORT"
+
+# Zündsignal. Pins laut Anleitung der verwendeten Stromversorgungsplatine prüfen!
+# Abschnitt weglassen = Logger läuft, solange er Strom hat.
+[zuendung]
+pin = 12                                   # Eingang: Zündung an/aus
+halte_pin = 25                             # Ausgang: hält die Stromversorgung
+nachlauf_s = 600                           # 10 Minuten weiterlaufen nach Zündung aus
+herunterfahren = "sudo shutdown -h now"
+# aktiv = "low"                            # Zündung an = Pin auf Masse (Vorgabe: "high")
+#
+# Beispiel Geekworm X728 (USV-Platine, deren eigene Skripte müssen installiert sein):
+# Pin 6 meldet "Strom weg" mit hohem Pegel, also aktiv = "low". Kein halte_pin, das
+# erledigt der Dienst der Platine. Abgeschaltet wird über deren Skript:
+#   pin = 6
+#   aktiv = "low"
+#   herunterfahren = "sudo /usr/local/bin/xSoft.sh 0 26"
+
+[led]
+pin = 17                                   # Dauerlicht = RTK, Blinken = ohne RTK
+
+# Bluetooth-Beacons (Fahrer und Anbaugeräte). Die Adressen holt der Logger vom Server
+# (Seite "Fahrer & Geräte"); hier eingetragene gelten zusätzlich, z. B. ohne Netz beim
+# ersten Start. Die Liste darf leer sein: adressen = []
+[beacons]
+adressen = ["AA:BB:CC:00:00:01", "AA:BB:CC:00:00:02"]
+rssi_min = -85                             # schwächere Signale gelten als "nicht am Schlepper"
+haltezeit_s = 60                           # so lange gilt ein Beacon nach dem letzten Empfang als anwesend

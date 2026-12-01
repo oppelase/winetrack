@@ -1,0 +1,31 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h2>Fahrer und Geräte</h2>
+<p><small>Jeder Fahrer trägt einen Beacon am Schlüsselbund, jedes Anbaugerät hat einen fest montiert. Die Adresse
+steht auf dem Beacon oder in seiner App. Geräte mit dem Arbeitsgang "Pflanzenschutz" erzeugen automatisch einen
+offenen Pflanzenschutz-Eintrag. Die Logger holen sich die Adressen selbst vom Server.<br>
+Wechselt ein Beacon den Besitzer (neuer Mitarbeiter, anderes Gerät), dieselbe Adresse mit neuem Namen und
+"gültig ab" eintragen: Ältere Einsätze behalten dann den bisherigen Namen. Ohne Datum gilt der Eintrag von Anfang an.</small></p>
+{% if ich.chef %}
+<form method="post" action="/beacons">
+  <label>Adresse <input name="adresse" placeholder="AA:BB:CC:DD:EE:FF" required></label>
+  <label>Art <select name="typ"><option value="fahrer">Fahrer</option><option value="geraet">Gerät</option></select></label>
+  <label>Name <input name="name" required></label>
+  <label>Arbeitsgang (nur Geräte)
+    <select name="arbeitsgang"><option value=""></option>
+      {% for a in arbeitsgaenge %}<option>{{ a }}</option>{% endfor %}</select></label>
+  <label>gültig ab <input type="date" name="gueltig_ab"></label>
+  <button>Speichern</button>
+</form>
+{% else %}<p class="hinweis-box">Ändern kann diese Liste nur ein Konto mit der Rolle Chef.</p>{% endif %}
+<div class="wrap"><table>
+  <tr><th>Art</th><th>Name</th><th>Arbeitsgang</th><th>Adresse</th><th>gültig ab</th><th></th></tr>
+  {% for b in liste %}
+  <tr><td>{{ "Fahrer" if b.typ == "fahrer" else "Gerät" }}</td><td>{{ b.name }}</td><td>{{ b.arbeitsgang }}</td>
+      <td><code>{{ b.adresse }}</code></td><td>{{ b.gueltig_ab or "von Anfang an" }}</td>
+      <td>{% if ich.chef %}<form method="post" action="/beacons" style="margin:0"><input type="hidden" name="adresse" value="{{ b.adresse }}">
+          <input type="hidden" name="gueltig_ab" value="{{ b.gueltig_ab }}">
+          <button name="aktion" value="loeschen">Löschen</button></form>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="6">Noch keine Beacons eingetragen.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

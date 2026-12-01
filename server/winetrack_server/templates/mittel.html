@@ -1,0 +1,98 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h2>Aus dem BVL-Verzeichnis übernehmen</h2>
+{% if bvl_anzahl %}
+<form method="get" action="/mittel">
+  {% if m.id %}<input type="hidden" name="id" value="{{ m.id }}">{% endif %}
+  <label>Mittel oder Zulassungsnummer <input name="suche" value="{{ suche }}" size="28" placeholder="z. B. Cuprozin"></label>
+  <label><input type="checkbox" name="alle" value="1" {% if alle %}checked{% endif %}> auch Anwendungen für Tafeltrauben, Rebschulen, Muttergärten, Gewächshaus</label>
+  <button>Suchen</button>
+</form>
+{% if suche and not treffer_bvl %}<p class="hinweis-box">Im Verzeichnis gibt es kein zugelassenes Mittel mit Anwendung in der Weinrebe, das „{{ suche }}“ enthält.</p>{% endif %}
+{% for e in treffer_bvl %}
+{% set sichtbar = e.anwendungen if alle else e.anwendungen|rejectattr("ausgeblendet")|list %}
+<h3>{{ e.name }} <small>{{ e.kennr }}{% if e.formulierung_text %} · {{ e.formulierung_text }}{% endif %} · zugelassen bis {{ e.zulassung_bis or "?" }}{% if e.wirkstoffe %} · {{ e.wirkstoffe|join(", ") }}{% endif %}{% if e.kupfer_g_je_einheit %} · Reinkupfer {{ ("%g"|format(e.kupfer_g_je_einheit))|replace(".", ",") }} g/{{ e.kupfer_einheit }} (berechnet){% endif %}</small></h3>
+{% if e.vertriebsname_von %}<p><small>Weiterer Handelsname von <b>{{ e.vertriebsname_von }}</b>: dasselbe Mittel, nur anderer Name auf dem Etikett.
+In die Aufzeichnung gehört die Zulassungsnummer des Kanisters, also {{ e.kennr }}.</small></p>
+{% elif e.gleiches_mittel %}<p><small>Dasselbe Mittel gibt es auch als {{ e.gleiches_mittel|join(", ") }}.</small></p>{% endif %}
+{% if sichtbar %}
+<div class="wrap"><table>
+  <tr><th>Gegen</th><th>Aufwand</th><th>Max.</th><th>Abstand</th><th>Stadium</th><th>Wartezeit</th><th></th></tr>
+  {% for a in sichtbar %}
+  <tr><td>{{ a.schadorganismen|join(", ") }}{% if a.bereich and a.bereich != "Freiland" %} <small>({{ a.bereich }})</small>{% endif %}
+        {% if a.nutzung or a.hinweis or a.geringfuegig %}<br><small>{{ [a.nutzung, a.hinweis, "Genehmigung für geringfügige Verwendung" if a.geringfuegig else ""]|select|join(" · ") }}</small>{% endif %}</td>
+      <td>{{ a.aufwand|join("; ") }}{% if a.wasser %}<br><small>{{ a.wasser }}</small>{% endif %}</td>
+      <td>{{ a.max_anwendungen if a.max_anwendungen is not none else "" }}{% if a.max_je_befall and a.max_je_befall != a.max_anwendungen %} <small>({{ a.max_je_befall }} je Befall)</small>{% endif %}</td>
+      <td>{{ a.abstand }}</td><td>{{ a.stadium }}</td><td>{{ a.wartezeit_text }}</td>
+      <td><a class="knopf" href="/mittel?{% if m.id %}id={{ m.id }}&amp;{% endif %}bvl={{ a.awg_id|urlencode }}">Übernehmen</a></td></tr>
+  {% endfor %}
+</table></div>
+{% endif %}
+{% set verborgen = e.anwendungen|length - sichtbar|length %}
+{% if verborgen %}<p><small>{{ verborgen }} {{ "weitere Anwendung" if verborgen == 1 else "weitere Anwendungen" }} nur für Tafeltrauben,
+Rebschulen, Muttergärten oder Gewächshaus: <a href="/mittel?{% if m.id %}id={{ m.id }}&amp;{% endif %}suche={{ suche|urlencode }}&amp;alle=1">anzeigen</a></small></p>{% endif %}
+{% endfor %}
+<p><small>Stand des Verzeichnisses: {{ bvl_stand or "unbekannt" }}, {{ bvl_anzahl }} zugelassene Mittel mit Anwendung in der Weinrebe.</small></p>
+{% else %}
+<p class="hinweis-box">Das Pflanzenschutzmittel-Verzeichnis des BVL ist noch nicht geladen.</p>
+{% endif %}
+<form method="post" action="/mittel/bvl">
+  <button class="still">{{ "Verzeichnis aktualisieren" if bvl_anzahl else "Verzeichnis jetzt laden" }}</button>
+  <small>holt alle zugelassenen Mittel vom BVL (dauert etwa eine halbe Minute). Die eigenen Mittel ändern sich dadurch nicht.</small>
+</form>
+
+<h2>{% if m.id %}Mittel bearbeiten{% else %}Neues Mittel{% endif %}</h2>
+{% if auswahl %}
+<p class="hinweis-box">Werte aus dem BVL-Verzeichnis eingesetzt: <b>{{ auswahl[0].name }}</b>
+gegen {{ auswahl[1].schadorganismen|join(", ") or "?" }}. Laut Zulassung: {{ auswahl[1].aufwand|join("; ") }}.
+{% if auswahl[1].nutzung or auswahl[1].hinweis or auswahl[1].wasser %}({{ [auswahl[1].nutzung, auswahl[1].hinweis, auswahl[1].wasser]|select|join(", ") }}){% endif %}
+{% if not auswahl[1].vorschlag %}Diese Aufwandmenge ließ sich nicht umrechnen, bitte Aufwand je ha selbst eintragen.{% endif %}
+{% if auswahl[1].wartezeit_text %}Wartezeit: {{ auswahl[1].wartezeit_text }}.{% endif %}
+Bitte prüfen und dann speichern. Ob das Mittel für den Ökolandbau zulässig ist, steht nicht im BVL-Verzeichnis
+(Betriebsmittelliste bzw. Kontrollstelle).{% if m.kupfer_g_je_einheit %} Der Reinkupfergehalt ist aus dem Wirkstoffgehalt
+berechnet; bitte mit dem Etikett vergleichen.{% endif %}</p>
+{% endif %}
+<form method="post" action="/mittel">
+  <input type="hidden" name="id" value="{{ m.id or '' }}">
+  <label>Name <input name="name" value="{{ m.name or '' }}" required></label>
+  <label>Zulassungsnummer <input name="zulassungsnr" value="{{ m.zulassungsnr or '' }}" size="12"></label>
+  <label>Einheit <select name="einheit">{% for e in einheiten %}<option {% if m.einheit == e %}selected{% endif %}>{{ e }}</option>{% endfor %}</select></label>
+  <br>
+  <label>Grundaufwand je ha
+    <input name="grundaufwand_je_ha" value="{{ m.grundaufwand_je_ha if m.grundaufwand_je_ha is not none else '' }}" size="7" inputmode="decimal"></label>
+  <label>Faktoren nach BBCH
+    <input name="faktoren" value="{{ m.faktoren or '' }}" size="28" placeholder="z. B. 0:1, 61:2, 71:3"></label>
+  <br>
+  <label>Max. Anwendungen/Jahr <input name="max_anwendungen" value="{{ m.max_anwendungen if m.max_anwendungen is not none else '' }}" size="3"></label>
+  <label>Wartezeit (Tage) <input name="wartezeit_tage" value="{{ m.wartezeit_tage if m.wartezeit_tage is not none else '' }}" size="3"></label>
+  <label>Zulassung bis <input type="date" name="zulassung_bis" value="{{ m.zulassung_bis or '' }}"></label>
+  <br>
+  <label>Reinkupfer (g je kg bzw. l Mittel) <input name="kupfer_g_je_einheit" value="{{ m.kupfer_g_je_einheit if m.kupfer_g_je_einheit is not none else '' }}" size="5" inputmode="decimal"></label>
+  <label><input type="checkbox" name="bio" value="1" id="bio" {% if m.bio %}checked{% endif %}> für den Ökolandbau zulässig</label>
+  <label><input type="checkbox" name="aktiv" value="1" {% if m.aktiv %}checked{% endif %}> aktiv (in der Auswahl)</label>
+  <br>
+  <label>Bemerkung <input name="bemerkung" value="{{ m.bemerkung or '' }}" size="50"></label>
+  <p><button>Speichern</button> {% if m.id %}<a href="/mittel">Abbrechen</a>{% endif %}</p>
+</form>
+<p><small>Die Angaben stehen in der Gebrauchsanleitung bzw. Zulassung des Mittels. Steigt die Aufwandmenge mit
+dem Entwicklungsstadium, gibt es Faktoren: Aufwand = Grundaufwand × Faktor der erreichten Stufe; "0:1, 61:2" heißt:
+bis BBCH 60 einfach, ab BBCH 61 doppelt. Ohne Faktoren gilt der Grundaufwand immer.
+Mittel, die nicht mehr verwendet werden, auf inaktiv setzen statt löschen, damit alte Aufzeichnungen stimmig bleiben.</small></p>
+
+<h2>Mittel ({{ liste|length }})</h2>
+<div class="wrap"><table>
+  <tr><th>Name</th><th>Zul.-Nr.</th><th>Aufwand</th><th>Faktoren</th><th>Wartezeit</th><th>Max.</th>
+      <th>Cu g/Einh.</th><th>Bio</th><th>Zulassung bis</th><th></th></tr>
+  {% for x in liste %}
+  <tr {% if not x.aktiv %}style="color:#999"{% endif %}><td>{{ x.name }}</td><td>{{ x.zulassungsnr }}</td>
+      <td>{% if x.grundaufwand_je_ha is not none %}{{ "%g"|format(x.grundaufwand_je_ha) }} {{ x.einheit }}/ha{% endif %}</td>
+      <td>{{ faktoren_text(x.faktoren) }}</td>
+      <td>{{ x.wartezeit_tage if x.wartezeit_tage is not none else "" }}</td>
+      <td>{{ x.max_anwendungen if x.max_anwendungen is not none else "" }}</td>
+      <td>{{ "%g"|format(x.kupfer_g_je_einheit) if x.kupfer_g_je_einheit else "" }}</td>
+      <td>{{ "ja" if x.bio else "nein" }}</td>
+      <td>{{ x.zulassung_bis or "" }}{% if hinweise[x.id] %}<br><span class="warn">{{ hinweise[x.id] }}</span>{% endif %}</td>
+      <td><a href="/mittel?id={{ x.id }}">Bearbeiten</a>{% if bvl_anzahl and x.zulassungsnr %}<br><a href="/mittel?id={{ x.id }}&amp;suche={{ x.zulassungsnr|urlencode }}">BVL-Werte</a>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="10">Noch keine Mittel eingetragen.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

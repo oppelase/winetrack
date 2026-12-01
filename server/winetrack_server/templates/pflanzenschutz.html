@@ -1,0 +1,88 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+{% if request.query_params.get("gespeichert") %}<p class="meldung">Eintrag gespeichert.</p>{% endif %}
+
+<form method="get">
+  <label>Von <input type="date" name="von" value="{{ von }}"></label>
+  <label>Bis <input type="date" name="bis" value="{{ bis }}"></label>
+  <button>Anzeigen</button>
+  <a class="knopf" href="/pflanzenschutz/eintrag">Neuer Eintrag ohne GPS</a>
+</form>
+
+<h2>Noch zu erfassen ({{ offen|length }})</h2>
+<p><small>Einsätze mit einem Gerät, das unter "Fahrer &amp; Geräte" als Pflanzenschutz eingetragen ist,
+und zu denen es noch keinen Eintrag gibt. Wurde zwischendurch nachgefüllt, zählt das als eine Spritzung.
+{% if ohne_geraet %}<span class="warn">{{ ohne_geraet }} Einsätze im Zeitraum ohne erkanntes Gerät:</span>
+Falls dabei gespritzt wurde, in der Einsatzliste über "PS" erfassen und die Batterie des Beacons prüfen.{% endif %}</small></p>
+<form method="post" action="/pflanzenschutz/sammel">
+<div class="wrap"><table>
+  <tr><th><input type="checkbox" id="alle" title="alle auswählen"></th><th>Beginn</th><th>Schlepper</th><th>Schlag</th>
+      <th class="zahl">Fläche (ha)</th><th class="zahl">Dauer</th><th>Fahrer</th><th>Gerät</th><th></th></tr>
+  {% for e in offen %}
+  <tr><td><input type="checkbox" name="auswahl" value="{{ e.schluessel }}" class="wahl"></td>
+      <td>{{ e.start_text }}</td><td>{{ e.device }}</td><td>{{ e.schlag_kennung }} {{ e.schlag_name }}</td>
+      <td class="zahl">{{ "%.2f"|format(e.schlag_flaeche_ha) }}</td>
+      <td class="zahl">{{ stunden(e.brutto_s) }}{% if e.teile > 1 %} <small>({{ e.teile }} Teile)</small>{% endif %}</td>
+      <td>{{ e.fahrer or "" }}</td><td>{{ e.geraet or "" }}</td>
+      <td><a class="knopf" href="/pflanzenschutz/eintrag?device={{ e.device|urlencode }}&amp;zeit={{ e.zeit }}">Erfassen</a></td></tr>
+  {% else %}<tr><td colspan="9">Nichts offen.</td></tr>{% endfor %}
+</table></div>
+{% if offen %}
+<fieldset><legend>Sammelerfassung: dieselbe Tankmischung für alle angekreuzten Einsätze</legend>
+  <table style="max-width: 40rem">
+    <tr><th>Mittel</th><th>Aufwand je ha</th></tr>
+    {% for i in zeilen %}
+    <tr><td><select name="mittel_{{ i }}"><option value=""></option>
+          {% for m in mittel %}<option value="{{ m.id }}">{{ m.name }}{% if m.zulassungsnr %} ({{ m.zulassungsnr }}){% endif %}</option>{% endfor %}
+        </select></td>
+        <td><input name="aufwand_{{ i }}" size="7" inputmode="decimal" placeholder="hinterlegt"></td></tr>
+    {% endfor %}
+  </table>
+  <label>BBCH <input name="bbch" size="3" inputmode="numeric" placeholder="Stand"></label>
+  <label>Anwender <input name="anwender" placeholder="Fahrer laut Beacon"></label>
+  <label>Bemerkung <input name="bemerkung" size="30"></label>
+  <button name="aktion" value="pruefen">Prüfen</button>
+  <br><small>Leere Felder werden je Schlag gefüllt: Aufwand mit der hinterlegten Menge, BBCH mit dem eingetragenen
+  Stand, Anwender mit dem erkannten Fahrer, Fläche mit der Schlagfläche. Nach dem Prüfen werden alle Meldungen je Schlag
+  angezeigt, erst dann wird bestätigt.</small>
+</fieldset>
+{% endif %}
+</form>
+<script>
+const alle = document.getElementById("alle");
+if (alle) alle.addEventListener("change", function () {
+  document.querySelectorAll(".wahl").forEach(function (w) { w.checked = alle.checked; });
+});
+</script>
+
+<h2>Entwürfe ({{ entwuerfe|length }})</h2>
+<div class="wrap"><table>
+  <tr><th>Datum</th><th>Schlag</th><th>Mittel</th><th>Anwender</th><th></th></tr>
+  {% for a in entwuerfe %}
+  <tr><td>{{ a.datum }} {{ a._beginn }}</td><td>{{ a.schlag_kennung }} {{ a.schlag_name }}</td>
+      <td>{% for p in a.posten %}{{ p.name }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+      <td>{{ a.anwender }}</td>
+      <td><a class="knopf" href="/pflanzenschutz/eintrag?id={{ a.id }}">Bearbeiten</a></td></tr>
+  {% else %}<tr><td colspan="5">Keine Entwürfe.</td></tr>{% endfor %}
+</table></div>
+
+<h2>Aufzeichnungen</h2>
+<p><a href="/api/v1/pflanzenschutz.csv?von={{ von }}&amp;bis={{ bis }}">Als CSV laden</a> ·
+   <a href="/api/v1/pflanzenschutz.json?von={{ von }}&amp;bis={{ bis }}">Als JSON laden</a>
+   <small>(nur bestätigte Einträge)</small></p>
+<div class="wrap"><table>
+  <tr><th>Datum</th><th>Zeit</th><th>Schlag</th><th class="zahl">Fläche (ha)</th><th>BBCH</th>
+      <th>Mittel und Aufwand</th><th>Anwender</th><th>Status</th><th></th></tr>
+  {% for a in bestaetigt %}
+  <tr class="status-{{ a.status }}"><td>{{ a.datum }}</td><td>{{ a._beginn }}–{{ a._ende }}</td>
+      <td>{{ a.schlag_kennung }} {{ a.schlag_name }}</td><td class="zahl">{{ "%.2f"|format(a.flaeche_ha) }}</td>
+      <td>{{ a.bbch if a.bbch is not none else "" }}</td>
+      <td>{% for p in a.posten %}{{ p.name }} {{ "%g"|format(p.aufwand_je_ha) }} {{ p.einheit }}/ha
+          ({{ "%g"|format(p.menge_gesamt) }} {{ p.einheit }}){% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+      <td>{{ a.anwender }}</td>
+      <td>{% if a.status == "bestaetigt" %}bestätigt{% if a.bestaetigt_von %} von {{ a.bestaetigt_von }}{% endif %}
+          {% else %}storniert{% if a.storniert_von %} von {{ a.storniert_von }}{% endif %}: {{ a.storno_grund }}{% endif %}</td>
+      <td><a href="/pflanzenschutz/eintrag?id={{ a.id }}">Ansehen</a></td></tr>
+  {% else %}<tr><td colspan="9">Keine bestätigten Einträge im Zeitraum.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

@@ -1,0 +1,48 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: mypy server/winetrack_server logger/winetrack_logger
+      - run: pytest
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t wine-track-server ./server
+      - name: Docker-Compose-Datei prüfen
+        run: cp .env.example .env && docker compose config --quiet
+      - name: Compose-Datei und Serve-Konfiguration für Tailscale prüfen
+        run: |
+          docker compose -f docker-compose.tailscale.yml config --quiet
+          python3 -m json.tool tailscale/serve.json > /dev/null
+      - name: Caddyfile prüfen
+        run: >
+          docker run --rm -e WINETRACK_DOMAIN=winetrack.example.de
+          -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2
+          caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Server-Container startet und antwortet
+        run: |
+          mkdir -p /tmp/wt/data /tmp/wt/sicherung && sudo chown -R 10001 /tmp/wt
+          docker run -d --name wt -p 8080:8080 -v /tmp/wt/data:/data -v /tmp/wt/sicherung:/sicherung \
+            -e WINETRACK_ADMIN_TOKEN=admin-token-fuer-ci-12345 \
+            -e WINETRACK_GERAETE=s1:schluessel-fuer-ci-1234 -e WINETRACK_SICHERUNG_UHRZEIT=00:00 \
+            wine-track-server
+          for i in $(seq 30); do curl -fs localhost:8080/health && break; sleep 1; done
+          curl -fs -u x:admin-token-fuer-ci-12345 localhost:8080/api/v1/status
+          sleep 3; ls /tmp/wt/sicherung | grep -q winetrack_ || (docker logs wt; exit 1)

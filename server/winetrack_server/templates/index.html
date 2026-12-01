@@ -1,0 +1,126 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<form method="get">
+  <label>Von <input type="date" name="von" value="{{ von }}"></label>
+  <label>Bis <input type="date" name="bis" value="{{ bis }}"></label>
+  <button>Anzeigen</button>
+  <a href="/api/v1/einsaetze.csv?von={{ von }}&amp;bis={{ bis }}">Als CSV laden</a>
+</form>
+
+{% if neue_daten %}
+<div class="hinweis-box">
+  <p><b>Für von Hand korrigierte Tage sind noch Daten eingegangen.</b> Sie sind gespeichert, aber nicht
+  ausgewertet, damit die Korrektur erhalten bleibt.</p>
+  {% for n in neue_daten %}
+  <form method="post" action="/einsatz" style="margin:.2rem 0">
+    <input type="hidden" name="device" value="{{ n.device }}"><input type="hidden" name="datum" value="{{ n.tag }}">
+    {{ n.device }} am {{ n.tag }}:
+    <a href="/karte?device={{ n.device|urlencode }}&amp;tag={{ n.tag }}">Karte ansehen</a>
+    <button name="aktion" value="automatisch" onclick="return confirm('Alle Korrekturen dieses Tages verwerfen und mit den neuen Daten neu berechnen?')">Tag neu auswerten (Korrekturen verwerfen)</button>
+    <button name="aktion" value="gesehen">Korrektur behalten, Hinweis ausblenden</button>
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2>Schlepper</h2>
+<div class="wrap"><table>
+  <tr><th>Schlepper</th><th>Letzte Daten empfangen</th><th>Letzte Position</th>
+      <th class="zahl">RTK-Anteil zuletzt</th><th>Zustand</th></tr>
+  {% for l in logger %}
+  <tr><td>{{ l.device }}</td><td>{{ l.letzter_upload_text }}</td><td>{{ l.letzter_punkt_text }}</td>
+      <td class="zahl">{% if l.rtk_anteil is not none %}{{ "%.0f"|format(l.rtk_anteil * 100) }} %{% endif %}</td>
+      <td>{% if l.warnung %}<span class="warn">{{ l.warnung|join("; ") }}</span>{% else %}in Ordnung{% endif %}</td></tr>
+  {% else %}<tr><td colspan="5">Kein Logger eingerichtet.</td></tr>{% endfor %}
+</table></div>
+
+<h2>Summe je Schlag und Arbeitsgang</h2>
+<div class="wrap"><table>
+  <tr><th>Schlag</th><th>Name</th><th>Arbeitsgang</th><th class="zahl">Einsätze</th>
+      <th class="zahl">Arbeitszeit</th><th class="zahl">Dauer gesamt</th><th class="zahl">h je ha</th></tr>
+  {% for s in summen %}
+  <tr><td>{{ s.kennung }}</td><td>{{ s.name }}</td><td>{{ s.arbeitsgang or "(ohne Angabe)" }}</td>
+      <td class="zahl">{{ s.anzahl }}</td>
+      <td class="zahl">{{ stunden(s.arbeit_s) }}</td><td class="zahl">{{ stunden(s.brutto_s) }}</td>
+      <td class="zahl">{% if s.h_je_ha is not none %}{{ "%.1f"|format(s.h_je_ha)|replace(".", ",") }}{% endif %}</td></tr>
+  {% else %}<tr><td colspan="7">Keine Einsätze im Zeitraum.</td></tr>{% endfor %}
+</table></div>
+<p><small>Arbeitszeit = Dauer ohne Pausen (Zündung aus). Stillstand im Schlag zählt als Arbeit und steht
+in der Einsatzliste zusätzlich unter "davon Stand".</small></p>
+
+<h2>Einsätze</h2>
+<div class="wrap"><table>
+  <tr><th>Datum</th><th>Schlepper</th><th>Schlag</th><th>Start</th><th>Ende</th>
+      <th class="zahl">Arbeit</th><th class="zahl">davon Stand</th><th class="zahl">Pause</th>
+      <th>Fahrer</th><th>Arbeitsgang</th><th>Gerät</th><th>Hinweise</th><th></th></tr>
+  {% for e in einsaetze %}
+  <tr><td>{{ e.tag }}</td><td>{{ e.device }}</td>
+      <td>{{ e.schlag_kennung }}{% if e.schlag_name != e.schlag_kennung %} {{ e.schlag_name }}{% endif %}</td>
+      <td>{{ e.start_text }}</td><td>{{ e.ende_text }}</td>
+      <td class="zahl">{{ stunden(e.arbeit_s) }}</td><td class="zahl">{{ stunden(e.stand_s) }}</td>
+      <td class="zahl">{{ stunden(e.pause_s) }}</td>
+      <td>{{ e.fahrer or "" }}</td><td>{{ e.arbeitsgang }}</td><td>{{ e.geraet or "" }}</td>
+      <td>{% for h in e.hinweise %}<span class="hinweis">{{ h }}</span>{% endfor %}{{ e.bemerkung }}</td>
+      <td><a href="/karte?device={{ e.device|urlencode }}&amp;tag={{ e.tag }}">Karte</a>
+          <a href="/einsatz?device={{ e.device|urlencode }}&amp;zeit={{ e.zeit }}">Ändern</a>
+          <a href="/pflanzenschutz/eintrag?device={{ e.device|urlencode }}&amp;zeit={{ e.zeit }}" title="Als Pflanzenschutz erfassen">PS</a></td></tr>
+  {% else %}<tr><td colspan="13">Keine Einsätze im Zeitraum.</td></tr>{% endfor %}
+</table></div>
+<p><a class="knopf" href="/einsatz?tag={{ bis }}">Einsatz von Hand eintragen</a>
+<small>für Handarbeit (Rebschnitt, Heften, Lese) oder wenn der Logger ausgefallen ist.
+Hinweise: <b>ohne_geraet</b> = kein Geräte-Beacon erkannt (Batterie prüfen), <b>gps_ungenau</b> = überwiegend ohne RTK,
+<b>grenzfall</b> = direkt an der Grenze zum Nachbarschlag, <b>von_hand</b> = von Hand geändert.</small></p>
+
+{% if ich.chef %}
+<h2>Auswertung</h2>
+<form method="post" action="/auswertung">
+  <input type="hidden" name="von" value="{{ von }}"><input type="hidden" name="bis" value="{{ bis }}">
+  <button name="aktion" value="neu">Angezeigten Zeitraum neu auswerten</button>
+  <small>nötig nach geänderten Einstellungen; festgeschriebene und von Hand geänderte Tage bleiben unverändert.</small>
+</form>
+<form method="post" action="/auswertung">
+  <label>Festschreiben bis <input type="date" name="bis" value="{{ fest_bis }}"></label>
+  <button name="aktion" value="festschreiben">Speichern</button>
+  <small>{% if fest_bis %}Bis {{ fest_bis }} wird nichts mehr neu berechnet.{% else %}Noch nichts festgeschrieben.{% endif %}
+  Abgerechnete Monate festschreiben, damit spätere Änderungen an Flächen, Beacons oder Einstellungen sie nicht verändern.
+  Leeres Datum hebt die Festschreibung auf.</small>
+</form>
+{% endif %}
+
+<h2>Fahrzeiten (keinem Schlag zugeordnet)</h2>
+<p><small>Fahrten zwischen Hof und Schlägen und zwischen den Schlägen, gesamt im Zeitraum
+{{ stunden(fahrzeit_gesamt) }} h.
+<a href="/api/v1/fahrten.csv?von={{ von }}&amp;bis={{ bis }}">Einzelne Fahrten als CSV laden</a></small></p>
+<div class="wrap"><table>
+  <tr><th>Datum</th><th>Schlepper</th><th class="zahl">Fahrten</th><th class="zahl">Fahrzeit</th>
+      <th class="zahl">Strecke (km)</th><th>Fahrer</th></tr>
+  {% for s in fahrt_summen %}
+  <tr><td>{{ s.tag }}</td><td>{{ s.device }}</td><td class="zahl">{{ s.anzahl }}</td>
+      <td class="zahl">{{ stunden(s.fahrzeit_s) }}</td><td class="zahl">{{ "%.1f"|format(s.strecke_m / 1000) }}</td>
+      <td>{{ s.fahrer|sort|join(", ") }}</td></tr>
+  {% else %}<tr><td colspan="6">Keine Fahrten im Zeitraum.</td></tr>{% endfor %}
+</table></div>
+
+{% if ich.chef %}
+<h2>Schläge importieren (FIONA-Shapefile als ZIP)</h2>
+<form method="post" enctype="multipart/form-data">
+  <label>ZIP-Datei <input type="file" name="datei" accept=".zip" required></label>
+  <label>Antragsjahr <input type="number" name="antragsjahr" value="{{ jahr }}" min="2000" max="2100"></label>
+  <label>Feld Kennung <input name="feld_kennung" placeholder="automatisch"></label>
+  <label>Feld Name <input name="feld_name" placeholder="automatisch"></label>
+  <label><input type="checkbox" name="vorschau" checked> nur Vorschau</label>
+  <button>Hochladen</button>
+</form>
+<p><small>Erst mit Vorschau prüfen, ob Kennung und Name aus den richtigen Feldern kommen,
+dann ohne Haken importieren. Nach dem Import werden alle Tage neu ausgewertet.</small></p>
+{% endif %}
+
+<h2>Vorhandene Schläge ({{ schlaege|length }})</h2>
+<div class="wrap"><table>
+  <tr><th>Jahr</th><th>Kennung</th><th>Name</th><th class="zahl">Fläche (ha)</th></tr>
+  {% for s in schlaege %}
+  <tr><td>{{ s.antragsjahr }}</td><td>{{ s.kennung }}</td><td>{{ s.name }}</td>
+      <td class="zahl">{{ "%.2f"|format(s.flaeche_ha) }}</td></tr>
+  {% endfor %}
+</table></div>
+{% endblock %}

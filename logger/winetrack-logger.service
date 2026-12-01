@@ -1,0 +1,22 @@
+# Nach /etc/systemd/system/winetrack-logger.service kopieren, dann:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now winetrack-logger
+[Unit]
+Description=Wine-Track GPS-Logger
+# tailscaled: nur vorhanden, wenn der Server über Tailscale erreicht wird; sonst ohne Wirkung
+After=network.target bluetooth.target tailscaled.service
+
+[Service]
+User=winetrack
+WorkingDirectory=/opt/winetrack/logger
+# Die GPIO-Bibliothek (lgpio) legt eine Hilfsdatei in ihrem Arbeitsordner an und wechselt
+# dorthin; /opt gehört root. Deshalb ein beschreibbarer Ordner und ein fester Suchpfad.
+Environment=LG_WD=/var/lib/winetrack
+Environment=PYTHONPATH=/opt/winetrack/logger
+ExecStart=/opt/winetrack/venv/bin/python -m winetrack_logger.main /etc/winetrack/logger.toml
+Restart=always
+RestartSec=5
+# Zeit für das Abschließen der Datei und den letzten Upload beim Beenden
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target

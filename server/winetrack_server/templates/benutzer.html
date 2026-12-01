@@ -1,0 +1,37 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h2>Benutzer</h2>
+<p><small>Jede Person bekommt ein eigenes Konto. <b>Chef</b> darf alles, auch Konten verwalten, Flächen
+importieren, Fahrer und Geräte ändern, neu auswerten und festschreiben. <b>Büro</b> darf Einsätze bearbeiten,
+Pflanzenschutz erfassen und bestätigen, Mittel und BBCH-Stand pflegen und alles ansehen und herunterladen.</small></p>
+{% if not liste %}<p class="hinweis-box">Noch gibt es kein Konto. Bitte zuerst das eigene Konto mit der Rolle
+Chef anlegen und sich danach damit anmelden.</p>{% endif %}
+<form method="post" action="/benutzer">
+  <label>Benutzername <input name="name" maxlength="40" autocomplete="off" required></label>
+  <label>Rolle <select name="rolle">
+    <option value="{{ buero }}"{{ " selected" if liste }}>Büro</option>
+    <option value="{{ chef }}"{{ " selected" if not liste }}>Chef</option></select></label>
+  <label>Passwort <input type="password" name="passwort" autocomplete="new-password" minlength="{{ min }}" required></label>
+  <button name="aktion" value="anlegen">Konto anlegen</button>
+  <small>Passwort mindestens {{ min }} Zeichen. Die Person kann es unter "Mein Konto" selbst ändern.</small>
+</form>
+<div class="wrap"><table>
+  <tr><th>Benutzername</th><th>Rolle</th><th>Zustand</th><th>Neues Passwort</th><th></th></tr>
+  {% for b in liste %}
+  <tr><td>{{ b.name }}{% if b.id == ich.id %} <small>(das bin ich)</small>{% endif %}</td>
+      <td><form method="post" action="/benutzer" style="margin:0"><input type="hidden" name="id" value="{{ b.id }}">
+          <select name="rolle">{% for wert, text in rollen.items() %}
+            <option value="{{ wert }}"{{ " selected" if wert == b.rolle }}>{{ text }}</option>{% endfor %}</select>
+          <button name="aktion" value="rolle">Ändern</button></form></td>
+      <td>{{ "aktiv" if b.aktiv else "gesperrt" }}</td>
+      <td><form method="post" action="/benutzer" style="margin:0"><input type="hidden" name="id" value="{{ b.id }}">
+          <input type="password" name="passwort" autocomplete="new-password" minlength="{{ min }}" required>
+          <button name="aktion" value="passwort">Setzen</button></form></td>
+      <td><form method="post" action="/benutzer" style="margin:0"><input type="hidden" name="id" value="{{ b.id }}">
+          {% if b.aktiv %}{% if b.id != ich.id %}<button name="aktion" value="sperren">Sperren</button>{% endif %}
+          {% else %}<button name="aktion" value="freigeben">Freigeben</button>{% endif %}</form></td></tr>
+  {% else %}<tr><td colspan="5">Noch keine Konten.</td></tr>{% endfor %}
+</table></div>
+<p><small>Konten werden nicht gelöscht, nur gesperrt: So bleibt nachvollziehbar, wer es einmal gab.
+Ein gesperrtes Konto wird sofort überall abgemeldet.</small></p>
+{% endblock %}

@@ -1,0 +1,29 @@
+# Gemeinsamer Eingang für mehrere Betriebe auf einem Server (README, "Mehrere Betriebe").
+# Hier läuft nur Caddy. Jeder Betrieb bekommt mit  python3 verwalten.py anlegen <name>
+# ein eigenes Wine-Track mit eigener Datenbank (betrieb.yml).
+name: winetrack-eingang
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # je Betrieb eine kleine Datei mit seiner Adresse, von verwalten.py angelegt
+      - ./eingang:/eingang:ro
+      - caddy_daten:/data
+      - caddy_konfig:/config
+    networks:
+      - eingang
+
+networks:
+  eingang:
+    name: winetrack-eingang
+
+volumes:
+  caddy_daten:
+  caddy_konfig:

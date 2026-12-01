@@ -1,0 +1,170 @@
+/* Oberfläche von Wine-Track: ruhige Erdtöne, Überschriften in Cormorant Garamond,
+   Beschriftungen in gesperrten Großbuchstaben, eckige Flächen ohne Schatten. */
+
+@font-face {
+  font-family: "Cormorant Garamond";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url(schrift/cormorant-garamond.woff2) format("woff2");
+}
+@font-face {
+  font-family: "Work Sans";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url(schrift/work-sans.woff2) format("woff2");
+}
+
+:root {
+  --bronze: #82644c;
+  --bronze-dunkel: #6b513d;
+  --tinte: #181b20;
+  --text: #404246;
+  --creme: #f0ecdd;
+  --creme-hell: #f7f5ed;
+  --weiss: #ffffff;
+  --linie: rgba(24, 27, 32, 0.16);
+  --rot: #9b2c2c;
+  --gruen: #2f6b3a;
+  --serif: "Cormorant Garamond", "Cormorant", Georgia, "Times New Roman", serif;
+  --sans: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  --schild: "Work Sans", "Open Sans", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--text);
+  background: var(--weiss);
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: var(--bronze); color: #fff; }
+
+a { color: var(--bronze); text-decoration: underline; text-underline-offset: 3px;
+    text-decoration-thickness: 1px; transition: color .3s ease; }
+a:hover, a:focus { color: var(--bronze-dunkel); }
+
+h1, h2, h3 { font-family: var(--serif); font-weight: 400; color: var(--tinte); line-height: 1.12; }
+h2 { font-size: 2rem; margin: 2.6rem 0 .8rem; }
+h3 { font-size: 1.5rem; margin: 1.8rem 0 .6rem; }
+small { color: #6b6d70; font-size: .87em; }
+code { font-size: .9em; background: var(--creme-hell); padding: .05rem .3rem; }
+p { margin: 0 0 1em; }
+
+/* ------------------------------------------------------------ Kopf */
+.kopf { border-bottom: 1px solid var(--linie); }
+.kopf-innen, .inhalt, .fuss-innen { max-width: 80rem; margin: 0 auto; padding-left: clamp(16px, 4vw, 48px);
+                                    padding-right: clamp(16px, 4vw, 48px); }
+.kopf-innen { display: flex; align-items: center; justify-content: space-between; gap: 1rem 2rem;
+              flex-wrap: wrap; padding-top: 16px; padding-bottom: 8px; }
+.marke { margin: 0; font-family: var(--serif); font-size: 2.1rem; font-weight: 400; line-height: 1; }
+.marke a { color: var(--tinte); text-decoration: none; }
+.schild, .marke small { display: block; font-family: var(--schild); font-size: 11px; font-weight: 400;
+                        letter-spacing: .16em; text-transform: uppercase; color: var(--bronze); }
+.marke small { margin-top: 6px; }
+.konto { display: flex; align-items: center; gap: .9rem; margin: 0; font-size: 13px; }
+
+nav { max-width: 80rem; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px); display: flex; flex-wrap: wrap;
+      gap: 0 1.6rem; }
+nav a { font-family: var(--schild); font-size: 13px; letter-spacing: .12em; text-transform: uppercase;
+        color: var(--tinte); text-decoration: none; padding: 12px 0 10px; border-bottom: 2px solid transparent; }
+nav a:hover { color: var(--bronze); }
+nav a.aktiv { color: var(--bronze); border-bottom-color: var(--bronze); }
+
+.inhalt { padding-top: .4rem; padding-bottom: 3rem; }
+.inhalt > h2:first-child { margin-top: 1.8rem; }
+
+/* ------------------------------------------------------ Schaltflächen */
+button, .knopf {
+  display: inline-block;
+  font-family: var(--schild);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  line-height: 1;
+  padding: 10px 16px;
+  border-radius: 0;
+  border: 1px solid var(--bronze);
+  background: var(--bronze);
+  color: #fff;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background .3s ease, border-color .3s ease, color .3s ease;
+}
+button:hover, .knopf:hover, .knopf:focus { background: var(--bronze-dunkel); border-color: var(--bronze-dunkel); color: #fff; }
+/* Nebenhandlungen: in Tabellen, im Kopf und im Fuß */
+td button, .konto button, footer button, button.still {
+  background: transparent; color: var(--tinte); border-color: var(--linie); padding: 7px 11px; font-size: 11px;
+}
+td button:hover, .konto button:hover, footer button:hover, button.still:hover {
+  background: transparent; color: var(--bronze); border-color: var(--bronze);
+}
+:focus-visible { outline: 2px solid var(--bronze); outline-offset: 2px; }
+
+/* ----------------------------------------------------------- Formulare */
+form { margin: .8rem 0; }
+label { display: inline-block; margin: 0 1rem .6rem 0; font-size: 13px; color: var(--tinte); }
+input, select, textarea {
+  font: inherit; font-size: 14px; color: var(--tinte); background: var(--weiss);
+  border: 1px solid var(--linie); border-radius: 0; padding: 7px 9px; max-width: 100%;
+}
+input[type="checkbox"], input[type="radio"] { padding: 0; accent-color: var(--bronze); }
+input[type="file"] { border: 0; padding-left: 0; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--bronze); }
+fieldset { border: 1px solid var(--linie); border-radius: 0; margin: 1rem 0; padding: .8rem 1rem; }
+legend { font-family: var(--schild); font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
+         color: var(--bronze); padding: 0 .5rem; }
+
+/* ------------------------------------------------------------ Tabellen */
+.wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { border-bottom: 1px solid var(--linie); padding: .5rem .6rem; text-align: left; vertical-align: top; }
+th { font-family: var(--schild); font-size: 11px; font-weight: 400; letter-spacing: .12em;
+     text-transform: uppercase; color: var(--bronze); border-bottom-color: var(--bronze); white-space: nowrap; }
+tr:hover td { background: var(--creme-hell); }
+td.zahl, th.zahl { text-align: right; font-variant-numeric: tabular-nums; }
+td form { margin: 0; }
+
+/* ----------------------------------------------------------- Meldungen */
+.meldung, .fehler, .hinweis-box { padding: .7rem 1rem; margin: 1rem 0; border-left: 3px solid var(--bronze);
+                                  background: var(--creme-hell); color: var(--tinte); }
+.meldung { border-left-color: var(--gruen); }
+.fehler { border-left-color: var(--rot); background: #fbeeee; }
+.hinweis { background: var(--creme); padding: 0 .35rem; margin-right: .2rem; font-size: .92em; }
+.warn { color: var(--rot); font-weight: 600; }
+.m-fehler { color: var(--rot); } .m-warnung { color: #8a5a00; } .m-info { color: var(--text); }
+.status-bestaetigt { color: var(--gruen); }
+.status-storniert { color: #888; text-decoration: line-through; }
+
+/* ---------------------------------------------------------------- Fuß */
+footer { background: var(--creme-hell); border-top: 1px solid var(--linie); }
+.fuss-innen { padding-top: 1rem; padding-bottom: 1rem; }
+.fuss-innen form { margin: 0; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+
+/* ------------------------------------------------------------ Anmelden */
+body.anmelden { background: var(--creme-hell); min-height: 100vh; display: flex; align-items: center;
+                justify-content: center; padding: 1.5rem; }
+.anmelden main { background: var(--weiss); border: 1px solid var(--linie); width: 100%; max-width: 25rem;
+                 padding: 2.4rem 2.2rem 2rem; }
+.anmelden .marke { font-size: 2.6rem; text-align: center; margin-bottom: 1.8rem; }
+.anmelden label { display: block; margin: 1rem 0 .3rem; font-family: var(--schild); font-size: 11px;
+                  letter-spacing: .16em; text-transform: uppercase; color: var(--bronze); }
+.anmelden input { width: 100%; font-size: 16px; padding: 10px 11px; }
+.anmelden button { width: 100%; margin-top: 1.6rem; padding: 15px 16px; font-size: 13px; }
+.anmelden p small { display: block; text-align: center; margin-top: 1.2rem; }
+
+@media (max-width: 40rem) {
+  .marke { font-size: 1.8rem; }
+  h2 { font-size: 1.7rem; }
+  nav { gap: 0 1.1rem; }
+}
+@media print {
+  nav, footer, .konto, button, .knopf { display: none; }
+  .kopf { border: 0; }
+}

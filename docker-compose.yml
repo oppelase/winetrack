@@ -1,0 +1,33 @@
+services:
+  winetrack:
+    build: ./server
+    restart: unless-stopped
+    env_file: .env
+    # nur im internen Docker-Netz erreichbar; von außen geht alles über Caddy (HTTPS)
+    expose:
+      - "8080"
+    volumes:
+      - ./data:/data
+      # Ziel der Datensicherung. Am besten ein anderes Laufwerk oder ein NAS,
+      # z. B. WINETRACK_SICHERUNG_ORDNER=/mnt/nas/winetrack in der .env
+      - ${WINETRACK_SICHERUNG_ORDNER:-./sicherung}:/sicherung
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      WINETRACK_DOMAIN: ${WINETRACK_DOMAIN:?WINETRACK_DOMAIN in der .env eintragen}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_daten:/data
+      - caddy_konfig:/config
+    depends_on:
+      - winetrack
+
+volumes:
+  caddy_daten:
+  caddy_konfig:

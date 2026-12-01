@@ -1,0 +1,26 @@
+# Caddy holt für die Domain automatisch ein Zertifikat (Let's Encrypt) und
+# erneuert es selbst. Voraussetzung: Die Domain zeigt auf euren Anschluss, und
+# die Ports 80 und 443 sind im Router auf diesen Server weitergeleitet.
+#
+# Für reinen Betrieb im Hofnetz ohne Domain: WINETRACK_DOMAIN=winetrack.home.arpa
+# Dann stellt Caddy ein eigenes Zertifikat aus, dem Browser und Logger erst
+# vertrauen, wenn das Stammzertifikat von Caddy dort installiert ist (README).
+
+{$WINETRACK_DOMAIN} {
+	encode zstd gzip
+
+	# Größte erlaubte Anfrage (Shapefile-Import, Log-Upload)
+	request_body {
+		max_size 60MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+
+	reverse_proxy winetrack:8080
+}

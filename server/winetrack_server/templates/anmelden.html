@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wine-Track – Anmelden</title>
+<link rel="stylesheet" href="/static/stil.css?v={{ version }}">
+</head>
+<body class="anmelden">
+<main>
+<h1 class="marke">Wine-Track <small>Anmelden</small></h1>
+{% if fehler %}<p class="fehler">{{ fehler }}</p>{% endif %}
+<form method="post" action="/anmelden">
+  <input type="hidden" name="weiter" value="{{ weiter }}">
+  {% if ersteinrichtung %}
+  <p class="hinweis-box">Es gibt noch kein Benutzerkonto. Bitte einmalig mit dem Zugangs-Token
+  des Servers anmelden (<code>WINETRACK_ADMIN_TOKEN</code> in der Datei <code>.env</code>)
+  und danach das eigene Konto anlegen.</p>
+  <label for="passwort">Zugangs-Token</label>
+  <input id="passwort" name="passwort" type="password" autocomplete="off" required autofocus>
+  {% else %}
+  <label for="name">Benutzername</label>
+  <input id="name" name="name" value="{{ name }}" autocomplete="username" autocapitalize="none" autofocus>
+  <label for="passwort">Passwort</label>
+  <input id="passwort" name="passwort" type="password" autocomplete="current-password" required>
+  {% endif %}
+  <button>Anmelden</button>
+</form>
+{% if not ersteinrichtung %}<p><small>Passwort vergessen? Ein Konto mit der Rolle Chef kann unter
+"Benutzer" ein neues setzen.</small></p>{% endif %}
+</main>
+</body>
+</html>

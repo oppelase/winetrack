@@ -1,0 +1,22 @@
+# Eingang für alle Betriebe. Caddy holt für jede Adresse selbst ein Zertifikat.
+# Voraussetzung: *.<Basisdomain> zeigt auf diesen Server, Ports 80 und 443 sind offen.
+
+(winetrack) {
+	encode zstd gzip
+
+	# Größte erlaubte Anfrage (Shapefile-Import, Log-Upload)
+	request_body {
+		max_size 60MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+}
+
+# je Betrieb eine Datei, angelegt von verwalten.py
+import /eingang/*.caddy

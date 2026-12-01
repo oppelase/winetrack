@@ -1,0 +1,8 @@
+# Feste Versionen, damit eine spätere Neuinstallation auf dem Raspberry Pi dasselbe
+# Programm ergibt. Gegen bleak und gpiozero in diesen Versionen laufen die Tests
+# (requirements-dev.txt); vor einem Wechsel dort mit anheben und die Tests laufen lassen.
+pyserial==3.5
+# Nur auf dem Raspberry Pi nötig:
+bleak==3.1.0              # Bluetooth-Beacons
+gpiozero==2.0.1.post3     # Zündung und Status-LED
+lgpio==0.2.2.0            # GPIO-Zugriff für gpiozero auf aktuellen Raspberry-Pi-Systemen
