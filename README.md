@@ -529,7 +529,7 @@ Signalstärke aus; ob der Beacon als iBeacon oder Eddystone sendet, ist gleich.
   Sendeabstands sein. Zu kurz gewählt, hängt der Beacon an zu wenigen Positionen, und
   der Einsatz bekommt den Hinweis `ohne_geraet`.
 - Sendeleistung eher niedrig lassen und mit `rssi_min` abgrenzen, damit ein im Hof
-  abgestelltes Gerät nicht miterfasst wird (Schritt 6 im Praxistest).
+  abgestelltes Gerät nicht miterfasst wird. Am besten vor Ort ausprobieren.
 
 Verhalten bei Störungen: Ist der Empfänger nicht lesbar (Wackelkontakt), versucht der
 Logger alle zwei Sekunden, ihn neu zu öffnen. Das gilt auch, wenn er schon beim Start
@@ -561,28 +561,6 @@ ruff check . && mypy server/winetrack_server logger/winetrack_logger
 | Gesamtkette | simulierter Empfänger → Logger → Server → Einsatz, Beacons aus dem Büro |
 | Praxisfälle | Nachfüllen, Flächenimport mitten in der Saison, Beacon-Wechsel, Sammelerfassung, Jahresbilanz, Korrektur von Hand, Festschreiben, Karte, Lebenszeichen, Löschfrist |
 | Pflanzenschutz | Faktoren, BBCH-Vorschlag, alle Prüfungen; im Büro vom Spritzeinsatz über Entwurf und Bestätigung bis Export und Storno |
-
-## Noch nicht geprüft: Plan für den Praxistest
-
-Die Software ist nur gegen simulierte Daten getestet. Offen sind:
-
-1. **Echtes FIONA-Shapefile** importieren, Vorschau prüfen (Feldnamen, Flächengrößen).
-2. **Docker-Image** auf dem eigenen Server bauen und starten, mit Domain und HTTPS
-   oder über Tailscale. (In der Entwicklung wurde nur der Server-Container gebaut und mit
-   frischen Ordnern gestartet. Caddy mit echtem Zertifikat ist noch nicht ausprobiert.
-   Bei Tailscale ist nur geprüft, dass der Server im Netz des Tailscale-Containers läuft
-   und von außen nicht erreichbar ist; Anmeldung, Zertifikat und Zugriffsregeln nicht.)
-3. **Empfänger am Pi**: Kommen GGA und RMC an? (`journalctl`, LED)
-4. **SAPOS**: Zugangsdaten und Mountpoint eintragen, RTK-Lösung abwarten (LED Dauerlicht).
-5. **Zündung und Stromversorgung**: Pins der Platine prüfen, Nachlauf und Herunterfahren testen.
-6. **Beacons**: Reichweite prüfen, `rssi_min` so einstellen, dass nur der eigene Schlepper erfasst.
-7. **Testfahrten mit Stoppuhr**: ein Schlag einzeln; zwei benachbarte Schläge; Vorbeifahrt
-   auf dem Weg; Nachfüllen am Feldrand und am Hof; Pause mit Zündung aus; Funkloch;
-   zwei Geräte gleichzeitig. Jeweils Start und Ende von Hand notieren und mit der
-   Auswertung und der Karte vergleichen.
-8. **Störungen**: Empfänger im Betrieb kurz abziehen; Zündung aus und nach gut zehn
-   Minuten wieder an; Beacon der Spritze abnehmen (Hinweis `ohne_geraet`?).
-9. Danach Puffer und Zeiten in `.env` nachstellen und neu auswerten.
 
 ## Grenzen dieser Version
 
