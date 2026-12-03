@@ -1,0 +1,7 @@
+# Zusatz für WINETRACK_EINGANG=port: Der Betrieb ist nur auf dem Server selbst unter
+# 127.0.0.1:<Port> erreichbar; davor sitzt ein Caddy, der direkt auf dem Server läuft.
+# Wird von verwalten.py zusammen mit betrieb.yml benutzt, nicht von Hand.
+services:
+  winetrack:
+    ports:
+      - "127.0.0.1:${WINETRACK_EINGANG_PORT:?nur ueber verwalten.py starten}:8080"

@@ -13,3 +13,4 @@ mehrbetrieb/.env
 mehrbetrieb/betriebe/
 mehrbetrieb/sicherung/
 mehrbetrieb/eingang/*.caddy
+mehrbetrieb/.letztes-update

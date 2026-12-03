@@ -1,0 +1,11 @@
+# Einmal pro Woche nachts, nach der nächtlichen Sicherung der Betriebe.
+[Unit]
+Description=Wine-Track: wöchentliches Update der Betriebe
+
+[Timer]
+OnCalendar=Tue 04:30
+RandomizedDelaySec=20m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,9 @@
+# Automatisches Update der Betriebe. Pfad an den Ordner von Wine-Track anpassen.
+[Unit]
+Description=Wine-Track: neuen Stand holen und in alle Betriebe einspielen
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/wine-track/mehrbetrieb/update.sh

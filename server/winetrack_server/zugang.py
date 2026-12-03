@@ -67,8 +67,19 @@ def fremde_herkunft(request: Request) -> bool:
 class Zugang:
     """Stellt fest, wer eine Anfrage schickt, und weist Unbefugte ab."""
 
-    def __init__(self, db: Datenbank, admin_token: str) -> None:
+    def __init__(self, db: Datenbank, admin_token: str, avv_version: str | None = None) -> None:
         self._db, self._token = db, admin_token
+        # Fassung des Vertrags zur Auftragsverarbeitung, der zugestimmt sein muss (None: keiner)
+        self._avv_version, self._avv_ok = avv_version, avv_version is None
+
+    def avv_offen(self) -> bool:
+        """Ob der Betrieb dem Vertrag zur Auftragsverarbeitung noch zustimmen muss."""
+        if not self._avv_ok and self._avv_version is not None:
+            self._avv_ok = self._db.avv_zustimmung(self._avv_version) is not None
+        return not self._avv_ok
+
+    def avv_zugestimmt(self) -> None:
+        self._avv_ok = True
 
     def token_passt(self, wert: str) -> bool:
         return gleich(wert, self._token)
@@ -125,19 +136,32 @@ class Zugang:
             headers={"WWW-Authenticate": 'Basic realm="Wine-Track"'},
         )
 
-    def pruefe(self, request: Request, nur_chef: bool = False) -> Response | None:
-        """Liefert die Absage, wenn die Anfrage nicht erlaubt ist, sonst nichts."""
+    def pruefe(self, request: Request, nur_chef: bool = False,
+               ohne_avv: bool = False) -> Response | None:
+        """Liefert die Absage, wenn die Anfrage nicht erlaubt ist, sonst nichts.
+
+        Fehlt die Zustimmung zur Auftragsverarbeitung, kommen Konten des Betriebs nur auf
+        die Seite mit dem Vertrag (``ohne_avv``). Das Zugangs-Token des Betreibers gilt
+        weiter, sonst könnte er den Betrieb nicht einrichten und sichern.
+        """
         wer = self.benutzer(request)
         if wer is None:
             return self.abweisen(request)
         if request.method not in ("GET", "HEAD") and fremde_herkunft(request):
             return JSONResponse({"fehler": "Anfrage von fremder Seite abgelehnt."}, 403)
+        if not ohne_avv and wer.id is not None and self.avv_offen():
+            if request.method in ("GET", "HEAD") and "text/html" in request.headers.get(
+                    "accept", ""):
+                return RedirectResponse("/auftragsverarbeitung", status_code=303)
+            return JSONResponse({"fehler": "Zuerst muss ein Chef dem Vertrag zur "
+                                           "Auftragsverarbeitung zustimmen."}, 403)
         if nur_chef and not wer.chef:
             return JSONResponse(
                 {"fehler": "Das darf nur ein Konto mit der Rolle Chef."}, 403)
         return None
 
-    def schutz(self, nur_chef: bool = False, chef_aendert: bool = False):
+    def schutz(self, nur_chef: bool = False, chef_aendert: bool = False,
+               ohne_avv: bool = False):
         """Für die Verwaltung: Anmeldung nötig, Änderungen nur von der eigenen Seite.
 
         ``nur_chef``: die ganze Seite ist dem Chef vorbehalten. ``chef_aendert``: ansehen
@@ -148,7 +172,7 @@ class Zugang:
             @functools.wraps(handler)
             async def pruefe(request: Request) -> Response:
                 chef = nur_chef or (chef_aendert and request.method not in ("GET", "HEAD"))
-                absage = self.pruefe(request, chef)
+                absage = self.pruefe(request, chef, ohne_avv)
                 if absage is not None:
                     return absage
                 try:

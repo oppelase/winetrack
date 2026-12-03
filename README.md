@@ -168,7 +168,7 @@ cd mehrbetrieb
 cp .env.example .env          # WINETRACK_BASISDOMAIN und SICHERUNG_BASIS eintragen
 
 python3 verwalten.py anlegen mustergut --betriebsart bio --schlepper schlepper1
-python3 verwalten.py schlepper mustergut schlepper2      # weiterer Logger
+python3 verwalten.py schlepper mustergut schlepper2   # weiterer Logger
 python3 verwalten.py liste                            # Zustand aller Betriebe
 ```
 
@@ -190,7 +190,51 @@ unter "Mein Konto". Das Zugangs-Token jedes Betriebs bleibt beim Betreiber des S
 | `<SICHERUNG_BASIS>/<name>/` | seine nächtlichen Sicherungen |
 | `eingang/<name>.caddy` | seine Adresse im gemeinsamen Eingang (Caddy) |
 
-**Update für alle:** `git pull`, dann `python3 verwalten.py aktualisieren`. Jeder Betrieb
+**Testbetriebe mit Demodaten:** `python3 verwalten.py anlegen mustergut --demo` spielt
+nach dem Anlegen drei Testschläge und einen Arbeitstag von gestern ein. So sehen
+Testbenutzer sofort Einsätze, auch ohne Logger am Schlepper. Weitere Konten legt der Chef
+in der Oberfläche unter "Benutzer" an.
+
+**Server mit vorhandenem Caddy.** Läuft auf dem Server schon ein Caddy für ein anderes
+Projekt, startet Wine-Track keinen zweiten, sondern nutzt diesen. In `.env`:
+
+- `WINETRACK_EINGANG=docker`, wenn der vorhandene Caddy in Docker läuft. Dazu
+  `WINETRACK_CADDY_CONTAINER=<Name des Containers>`. `verwalten.py` hängt ihn an das Netz
+  der Betriebe und lädt ihn nach dem Anlegen neu.
+- `WINETRACK_EINGANG=port`, wenn Caddy direkt auf dem Server installiert ist. Dazu
+  `WINETRACK_CADDY_NEULADEN=sudo systemctl reload caddy` (oder was dort passt). Jeder
+  Betrieb bekommt dann einen eigenen Port ab 18080, nur auf dem Server selbst erreichbar.
+
+In beiden Fällen kommt einmalig eine Zeile in das Caddyfile des vorhandenen Caddy, die
+die Adressen der Betriebe einbindet:
+
+```
+import /pfad/zu/wine-track/mehrbetrieb/eingang/*.caddy
+```
+
+Bei einem Caddy in Docker muss dieser Ordner in den Container eingebunden sein; in der
+Zeile steht dann der Pfad im Container. Jede Datei dort enthält eine vollständige Adresse
+mit HTTPS-Einstellungen, sonst nichts. Lehnt Caddy beim Neuladen eine neue Adresse ab,
+läuft er mit der alten Konfiguration weiter, und `verwalten.py` nimmt die Datei wieder
+heraus.
+
+**Update für alle:** `git pull`, dann `python3 verwalten.py aktualisieren`. Das Image wird
+dabei nur einmal gebaut und dann jedem Betrieb zugewiesen, das spart Speicher.
+
+**Automatisch:** `mehrbetrieb/update.sh` holt den neuesten Stand von `main` und spielt ihn
+ein, wenn er neuer ist als der zuletzt erfolgreich eingespielte (gemerkt in
+`mehrbetrieb/.letztes-update`). Schlägt das Update eines Betriebs fehl, bleibt er auf dem
+alten Stand, und der nächste Lauf versucht es noch einmal. Wöchentlich per systemd
+(Dienstag 04:30, nach der nächtlichen Sicherung; Pfad in der `.service`-Datei anpassen):
+
+```bash
+sudo cp mehrbetrieb/systemd/winetrack-update.* /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now winetrack-update.timer
+journalctl -u winetrack-update     # was das letzte Update getan hat
+```
+
+Als Quelle eignet sich das öffentliche Repository: Dann kommt bei den Betrieben nur an,
+was dort bewusst veröffentlicht wurde. Jeder Betrieb
 wird erst gesichert und dann neu gestartet; schlägt die Sicherung fehl, bleibt er auf dem
 alten Stand und wird am Ende genannt. `liste` und `aktualisieren` enden mit einem Fehler,
 wenn ein Betrieb nicht antwortet oder seine Sicherung fehlschlägt, und eignen sich so für
@@ -202,6 +246,18 @@ erst löschen, wenn geklärt ist, wer die Pflanzenschutz-Aufzeichnungen aufbewah
 
 Wer fremde Betriebe so betreibt, verarbeitet deren Daten im Auftrag (Arbeitszeiten von
 Mitarbeitern). Dafür braucht es einen Vertrag zur Auftragsverarbeitung mit jedem Betrieb.
+Wine-Track bringt ihn mit: In `mehrbetrieb/.env` `WINETRACK_AVV=ja` setzen und Anbieter,
+Anschrift, E-Mail und die Unterauftragsverarbeiter (etwa den Hoster) eintragen (Vorlage in
+`.env.example`). Die Angaben gehen beim Anlegen und bei jedem Aktualisieren an alle
+Betriebe. Danach kommt jedes Konto eines Betriebs zuerst auf die Seite
+**Auftragsverarbeitung**; erst wenn ein Chef dort dem Vertrag zugestimmt hat, ist
+Wine-Track freigeschaltet. Bis dahin nimmt der Server auch keine Logger-Daten an (die
+Logger behalten sie und senden später). Gespeichert werden der vollständige Vertragstext,
+Name und Anschrift des Betriebs, wer zugestimmt hat und wann; die Zustimmung lässt sich
+nicht ändern oder löschen und steht dem Betrieb jederzeit zum Herunterladen bereit. Ändert
+sich der Vertrag (`VERSION` in `server/winetrack_server/avv.py`), müssen alle Betriebe
+neu zustimmen. Der Vertragstext steht in `server/winetrack_server/templates/avv_vertrag.html`
+und ist ein Entwurf ohne rechtliche Prüfung.
 
 Im echten Betrieb noch nicht erprobt: Die Abläufe sind gegen einen Testserver geprüft,
 das Zusammenspiel mit Docker und Caddy auf einem Mietserver steht noch aus.
@@ -598,4 +654,3 @@ nutzen, verändern und weitergeben. Wer eine veränderte Fassung weitergibt oder
 über ein Netzwerk zur Nutzung anbietet, muss den Quellcode seiner Änderungen unter
 derselben Lizenz zugänglich machen. Die Software wird ohne jede Gewährleistung
 bereitgestellt.
-

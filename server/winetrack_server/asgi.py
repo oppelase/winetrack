@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .app import erzeuge_app
 from .auswertung import Parameter
+from .avv import AvvAngaben
 from .bvl import QUELLE as BVL_QUELLE
 from .dienste import Einstellungen
 from .pflanzenschutz import BETRIEBSARTEN
@@ -42,6 +43,20 @@ def lies_parameter(umgebung: dict[str, str]) -> Parameter:
             except ValueError:
                 raise SystemExit(f"WINETRACK_{feld.name.upper()} muss eine Zahl sein.") from None
     return Parameter(**werte)
+
+
+def lies_avv(env: dict[str, str]) -> AvvAngaben | None:
+    """Vertrag zur Auftragsverarbeitung: nur für Betriebe auf einem fremden Server."""
+    if env.get("WINETRACK_AVV", "").strip().lower() not in ("ja", "1", "true"):
+        return None
+    angaben = {k: env.get(f"WINETRACK_AVV_{k.upper()}", "").strip()
+               for k in ("anbieter", "anschrift", "email")}
+    if not all(angaben.values()):
+        raise SystemExit("WINETRACK_AVV ist eingeschaltet: Bitte WINETRACK_AVV_ANBIETER, "
+                         "WINETRACK_AVV_ANSCHRIFT und WINETRACK_AVV_EMAIL eintragen.")
+    unter = tuple(t.strip() for t in env.get("WINETRACK_AVV_UNTERAUFTRAEGE", "").split("|")
+                  if t.strip())
+    return AvvAngaben(unterauftraege=unter, **angaben)
 
 
 def einstellungen_aus_umgebung(umgebung: dict[str, str] | None = None) -> Einstellungen:
@@ -88,6 +103,7 @@ def einstellungen_aus_umgebung(umgebung: dict[str, str] | None = None) -> Einste
         zeitzone=env.get("WINETRACK_ZEITZONE", "Europe/Berlin"),
         parameter=lies_parameter(env),
         bvl_quelle=env.get("WINETRACK_BVL_QUELLE", "").strip() or BVL_QUELLE,
+        avv=lies_avv(env),
     )
 
 

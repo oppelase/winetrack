@@ -4,10 +4,14 @@
 Jeder Betrieb bekommt ein eigenes Wine-Track mit eigener Datenbank und eigener Adresse
 (<name>.<Basisdomain>). Kommt ohne zusätzliche Pakete aus. Aufruf im Ordner mehrbetrieb:
 
-    python3 verwalten.py anlegen mustergut --schlepper schlepper1
+    python3 verwalten.py anlegen mustergut --schlepper schlepper1 [--demo]
     python3 verwalten.py schlepper mustergut schlepper2
     python3 verwalten.py liste
     python3 verwalten.py aktualisieren            (vorher: git pull)
+
+Den Eingang (HTTPS, Adressen) übernimmt ein Caddy. WINETRACK_EINGANG in .env legt fest,
+welcher: "eigen" startet den Caddy aus docker-compose.yml, "docker" nutzt einen schon
+laufenden Caddy-Container, "port" einen Caddy, der direkt auf dem Server läuft.
 
 Gelöscht wird hier nichts: Pflanzenschutz-Aufzeichnungen sind aufzubewahren. Einen
 Betrieb entfernt man bewusst von Hand (README, "Mehrere Betriebe").
@@ -16,10 +20,12 @@ Betrieb entfernt man bewusst von Hand (README, "Mehrere Betriebe").
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
 import secrets
+import shlex
 import subprocess
 import sys
 import time
@@ -31,18 +37,24 @@ _BETRIEB = re.compile(r"[a-z](?:[a-z0-9-]{0,28}[a-z0-9])?")
 _SCHLEPPER = re.compile(r"[A-Za-z0-9_-]{1,40}")
 _DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}")
 _GESPERRT = {"www", "mail", "admin", "api", "eingang"}
+_EINGAENGE = ("eigen", "docker", "port")
+_NETZ = "winetrack-eingang"
+_ERSTER_PORT = 18080
 
 # Läuft im Container des Betriebs; das Zugangs-Token kommt dort aus der Umgebung und
 # erscheint so in keiner Befehlszeile. Eingabe und Ausgabe sind JSON.
 _IM_CONTAINER = r'''
-import json, os, sys, urllib.error, urllib.parse, urllib.request
+import base64, json, os, sys, urllib.error, urllib.parse, urllib.request
 auftrag = json.load(sys.stdin)
 daten = auftrag.get("daten")
+kopf = {"X-Admin-Token": os.environ["WINETRACK_ADMIN_TOKEN"], **auftrag.get("kopf", {})}
+if auftrag.get("roh") is not None:
+    inhalt = base64.b64decode(auftrag["roh"])
+else:
+    inhalt = urllib.parse.urlencode(daten).encode() if daten is not None else None
 anfrage = urllib.request.Request(
     "http://127.0.0.1:" + os.environ.get("WINETRACK_PORT", "8080") + auftrag["pfad"],
-    method=auftrag.get("methode", "GET"),
-    data=urllib.parse.urlencode(daten).encode() if daten is not None else None,
-    headers={"X-Admin-Token": os.environ["WINETRACK_ADMIN_TOKEN"]})
+    method=auftrag.get("methode", "GET"), data=inhalt, headers=kopf)
 class Bleiben(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k):
         return None
@@ -129,11 +141,67 @@ def mit_schlepper(env_text: str, schlepper: str, schluessel: str) -> str:
     return "\n".join(zeilen) + "\n"
 
 
-def caddy_eintrag(betrieb: str, basisdomain: str) -> str:
-    return (f"{betrieb}.{basisdomain} {{\n"
-            "\timport winetrack\n"
-            f"\treverse_proxy wt-{betrieb}:8080\n"
+_AVV_SCHLUESSEL = ("WINETRACK_AVV", "WINETRACK_AVV_ANBIETER", "WINETRACK_AVV_ANSCHRIFT",
+                   "WINETRACK_AVV_EMAIL", "WINETRACK_AVV_UNTERAUFTRAEGE")
+
+
+def mit_avv(env_text: str, einstellungen: dict[str, str]) -> str:
+    """Übernimmt die Angaben zum Vertrag zur Auftragsverarbeitung in die .env eines Betriebs.
+
+    Steht in der .env des Servers nichts dazu, bleibt die des Betriebs, wie sie ist.
+    """
+    werte = {k: einstellungen[k] for k in _AVV_SCHLUESSEL if einstellungen.get(k)}
+    if not werte:
+        return env_text
+    zeilen = [z for z in env_text.splitlines()
+              if z.partition("=")[0].strip() not in _AVV_SCHLUESSEL]
+    return "\n".join([*zeilen, *(f"{k}={v}" for k, v in werte.items())]) + "\n"
+
+
+def caddy_eintrag(betrieb: str, basisdomain: str, ziel: str | None = None) -> str:
+    """Adresse eines Betriebs für Caddy.
+
+    Ohne ``ziel`` für den eigenen Eingang, der den Baustein ``winetrack`` aus dem
+    Caddyfile kennt. Mit ``ziel`` für einen fremden Caddy: dann steht alles in der Datei.
+    """
+    if ziel is None:
+        return (f"{betrieb}.{basisdomain} {{\n"
+                "\timport winetrack\n"
+                f"\treverse_proxy wt-{betrieb}:8080\n"
+                "}\n")
+    return (f"# Wine-Track, Betrieb {betrieb}. Angelegt von mehrbetrieb/verwalten.py.\n"
+            f"{betrieb}.{basisdomain} {{\n"
+            "\tencode zstd gzip\n"
+            "\trequest_body {\n\t\tmax_size 60MB\n\t}\n"
+            "\theader {\n"
+            '\t\tStrict-Transport-Security "max-age=31536000"\n'
+            '\t\tX-Content-Type-Options "nosniff"\n'
+            '\t\tX-Frame-Options "DENY"\n'
+            '\t\tReferrer-Policy "same-origin"\n'
+            "\t\t-Server\n"
+            "\t}\n"
+            f"\treverse_proxy {ziel}\n"
             "}\n")
+
+
+def mehrteilig(felder: dict[str, str], datei: tuple[str, str, bytes]) -> tuple[str, bytes]:
+    """Formular mit einer Datei (multipart/form-data); liefert Content-Type und Inhalt."""
+    grenze = "wt" + secrets.token_hex(12)
+    teile = [f'--{grenze}\r\nContent-Disposition: form-data; name="{n}"\r\n\r\n{w}\r\n'.encode()
+             for n, w in felder.items()]
+    feld, name, inhalt = datei
+    teile.append(f'--{grenze}\r\nContent-Disposition: form-data; name="{feld}"; '
+                 f'filename="{name}"\r\nContent-Type: application/zip\r\n\r\n'.encode()
+                 + inhalt + b"\r\n")
+    return f"multipart/form-data; boundary={grenze}", b"".join(teile) + f"--{grenze}--\r\n".encode()
+
+
+def demodaten() -> tuple[bytes, bytes]:
+    """Drei Testschläge und ein Arbeitstag von gestern, aus tools/demo_daten.py."""
+    wurzel = ORDNER.parent
+    laufe([sys.executable, str(wurzel / "tools" / "demo_daten.py")])
+    return ((wurzel / "demo" / "schlaege.zip").read_bytes(),
+            (wurzel / "demo" / "fahrt.jsonl").read_bytes())
 
 
 def schreibe_geheim(pfad: Path, text: str) -> None:
@@ -148,8 +216,9 @@ def schreibe_geheim(pfad: Path, text: str) -> None:
 
 class Verwaltung:
     def __init__(self, ordner: Path = ORDNER, laeufer: Laeufer = laufe,
-                 warte: Callable[[float], None] = time.sleep) -> None:
-        self.ordner, self._laufe, self._warte = ordner, laeufer, warte
+                 warte: Callable[[float], None] = time.sleep,
+                 demo: Callable[[], tuple[bytes, bytes]] = demodaten) -> None:
+        self.ordner, self._laufe, self._warte, self._demodaten = ordner, laeufer, warte, demo
 
     # Einstellungen und Pfade
 
@@ -161,6 +230,24 @@ class Verwaltung:
             raise Fehler("Bitte zuerst .env.example nach .env kopieren (im Ordner mehrbetrieb) "
                          "und WINETRACK_BASISDOMAIN eintragen.")
         return domain
+
+    def _einstellungen(self) -> dict[str, str]:
+        datei = self.ordner / ".env"
+        return lies_env(datei.read_text()) if datei.exists() else {}
+
+    def eingang(self) -> str:
+        """Welcher Caddy die Adressen bedient (WINETRACK_EINGANG), mit Prüfung der Angaben."""
+        werte = self._einstellungen()
+        art = werte.get("WINETRACK_EINGANG", "eigen") or "eigen"
+        if art not in _EINGAENGE:
+            raise Fehler("WINETRACK_EINGANG in .env ist eigen, docker oder port.")
+        if art == "docker" and not werte.get("WINETRACK_CADDY_CONTAINER"):
+            raise Fehler("Für WINETRACK_EINGANG=docker bitte WINETRACK_CADDY_CONTAINER in .env "
+                         "eintragen (Name des laufenden Caddy-Containers).")
+        if art == "port" and not werte.get("WINETRACK_CADDY_NEULADEN"):
+            raise Fehler("Für WINETRACK_EINGANG=port bitte WINETRACK_CADDY_NEULADEN in .env "
+                         "eintragen (z. B. systemctl reload caddy).")
+        return art
 
     def betriebe(self) -> list[str]:
         basis = self.ordner / "betriebe"
@@ -176,20 +263,81 @@ class Verwaltung:
                          f"{', '.join(self.betriebe()) or 'noch keiner'}.")
         return betrieb
 
+    def _port(self, betrieb: str) -> int | None:
+        """Der Port eines Betriebs auf dem Server, falls er einen hat (Eingang "port")."""
+        wert = lies_env(self._env(betrieb).read_text()).get("WINETRACK_EINGANG_PORT", "")
+        return int(wert) if wert.isdigit() else None
+
+    def _naechster_port(self) -> int:
+        belegt = {p for b in self.betriebe() if (p := self._port(b)) is not None}
+        port = _ERSTER_PORT
+        while port in belegt:
+            port += 1
+        return port
+
     # Docker
 
     def _compose(self, betrieb: str, *argumente: str, eingabe: str | None = None) -> str:
+        dateien = ["-f", "betrieb.yml"]
+        umgebung = {"BETRIEB": betrieb}
+        port = self._port(betrieb) if self._env(betrieb).exists() else None
+        if port is not None:
+            dateien += ["-f", "betrieb-port.yml"]
+            umgebung["WINETRACK_EINGANG_PORT"] = str(port)
         return self._laufe(
-            ["docker", "compose", "-p", f"winetrack-{betrieb}", "-f", "betrieb.yml", *argumente],
-            eingabe=eingabe, umgebung={"BETRIEB": betrieb})
+            ["docker", "compose", "-p", f"winetrack-{betrieb}", *dateien, *argumente],
+            eingabe=eingabe, umgebung=umgebung)
+
+    def _netz(self) -> None:
+        """Das gemeinsame Netz der Betriebe; beim eigenen Eingang legt Compose es an."""
+        try:
+            self._laufe(["docker", "network", "inspect", _NETZ])
+        except Fehler:
+            self._laufe(["docker", "network", "create", _NETZ])
+
+    def _bereite_eingang_vor(self, art: str) -> None:
+        if art == "eigen":
+            self._eingang("up", "-d")  # legt beim ersten Mal auch das gemeinsame Netz an
+            return
+        self._netz()
+        if art == "docker":
+            container = self._einstellungen()["WINETRACK_CADDY_CONTAINER"]
+            netze = self._laufe(["docker", "inspect", "-f",
+                                 "{{json .NetworkSettings.Networks}}", container])
+            if f'"{_NETZ}"' not in netze:
+                self._laufe(["docker", "network", "connect", _NETZ, container])
+
+    def _caddy_neu_laden(self, art: str) -> None:
+        werte = self._einstellungen()
+        if art == "eigen":
+            self._eingang("exec", "-T", "caddy", "caddy", "reload", "--config",
+                          "/etc/caddy/Caddyfile")
+        elif art == "docker":
+            self._laufe(["docker", "exec", werte["WINETRACK_CADDY_CONTAINER"], "caddy",
+                         "reload", "--config",
+                         werte.get("WINETRACK_CADDY_KONFIG") or "/etc/caddy/Caddyfile"])
+        else:
+            self._laufe(shlex.split(werte["WINETRACK_CADDY_NEULADEN"]))
+
+    def _baue_image(self) -> None:
+        """Baut das Image einmal für alle Betriebe (der Bau braucht den meisten Speicher)."""
+        self._laufe(["docker", "build", "-t", "winetrack-server:neu", "../server"])
+
+    def _uebernimm_image(self, betrieb: str) -> None:
+        """Jeder Betrieb behält sein eigenes Image: Ein Update ändert nicht, womit ein
+        anderer Betrieb beim nächsten Neustart läuft."""
+        self._laufe(["docker", "tag", "winetrack-server:neu", f"winetrack-server:{betrieb}"])
 
     def _eingang(self, *argumente: str) -> str:
         return self._laufe(["docker", "compose", "-f", "docker-compose.yml", *argumente])
 
     def _frage(self, betrieb: str, pfad: str, methode: str = "GET",
-               daten: dict | None = None, frist: int = 10) -> dict:
+               daten: dict | None = None, frist: int = 10, roh: bytes | None = None,
+               kopf: dict[str, str] | None = None) -> dict:
         """Ruft den Server des Betriebs von innen auf, angemeldet mit seinem Token."""
-        auftrag = {"pfad": pfad, "methode": methode, "daten": daten, "frist": frist}
+        auftrag = {"pfad": pfad, "methode": methode, "daten": daten, "frist": frist,
+                   "roh": base64.b64encode(roh).decode() if roh is not None else None,
+                   "kopf": kopf or {}}
         ausgabe = self._compose(betrieb, "exec", "-T", "winetrack", "python", "-c",
                                 _IM_CONTAINER, eingabe=json.dumps(auftrag))
         return json.loads(ausgabe.strip().splitlines()[-1])
@@ -220,7 +368,27 @@ class Verwaltung:
             raise Fehler(f"Sicherung fehlgeschlagen (Antwort {sicherung['status']}: "
                          f"{sicherung['text'][:200]})")
 
-    def anlegen(self, betrieb: str, schlepper: list[str], betriebsart: str, chef: str) -> dict:
+    def _lade_demo(self, betrieb: str, geraete: dict[str, str]) -> None:
+        """Testschläge und einen Arbeitstag einspielen, damit man ohne Logger etwas sieht."""
+        if not geraete:
+            raise Fehler("Für Demodaten braucht der Betrieb mindestens einen Schlepper.")
+        schlaege, fahrt = self._demodaten()
+        jahr = time.gmtime(time.time() - 86400).tm_year  # die Demofahrt ist von gestern
+        typ, inhalt = mehrteilig({"antragsjahr": str(jahr)}, ("datei", "schlaege.zip", schlaege))
+        antwort = self._frage(betrieb, "/api/v1/schlaege/import", "POST", roh=inhalt,
+                              kopf={"Content-Type": typ}, frist=120)
+        if antwort["status"] != 200:
+            raise Fehler(f"Demoflächen ließen sich nicht einspielen (Antwort {antwort['status']}: "
+                         f"{antwort['text'][:200]})")
+        name, schluessel = next(iter(geraete.items()))
+        antwort = self._frage(betrieb, "/api/v1/logs", "POST", roh=fahrt, frist=120, kopf={
+            "Content-Type": "application/octet-stream", "X-Device": name, "X-Api-Key": schluessel})
+        if antwort["status"] != 200:
+            raise Fehler(f"Die Demofahrt ließ sich nicht einspielen (Antwort {antwort['status']}: "
+                         f"{antwort['text'][:200]})")
+
+    def anlegen(self, betrieb: str, schlepper: list[str], betriebsart: str, chef: str,
+                demo: bool = False) -> dict:
         """Richtet einen Betrieb ein und startet ihn.
 
         Bricht das Einrichten ab (kein Netz beim Bauen, Server startet nicht), kann man
@@ -228,6 +396,7 @@ class Verwaltung:
         seinen schon angelegten Schlüsseln fertig eingerichtet, nichts wird überschrieben.
         """
         domain = self.basisdomain()
+        art = self.eingang()
         pruefe_betrieb(betrieb)
         angefangen = self._env(betrieb).exists() and not self._eingerichtet(betrieb)
         if not angefangen and (betrieb in self.betriebe()
@@ -243,13 +412,18 @@ class Verwaltung:
             if len(set(schlepper)) != len(schlepper):
                 raise Fehler("Jeder Schlepper braucht einen eigenen Namen.")
             geraete = {pruefe_schlepper(s): secrets.token_hex(24) for s in schlepper}
-            schreibe_geheim(self._env(betrieb),
-                            betriebs_env(betriebsart, geraete, secrets.token_hex(24)))
+            text = mit_avv(betriebs_env(betriebsart, geraete, secrets.token_hex(24)),
+                           self._einstellungen())
+            if art == "port":
+                text += f"WINETRACK_EINGANG_PORT={self._naechster_port()}\n"
+            schreibe_geheim(self._env(betrieb), text)
         passwort: str | None = secrets.token_urlsafe(12)
         (self.ordner / "eingang").mkdir(exist_ok=True)
 
-        self._eingang("up", "-d")  # legt beim ersten Mal auch das gemeinsame Netz an
-        self._compose(betrieb, "up", "-d", "--build")
+        self._bereite_eingang_vor(art)
+        self._baue_image()
+        self._uebernimm_image(betrieb)
+        self._compose(betrieb, "up", "-d")
         version = self._warte_bis_bereit(betrieb)
         antwort = self._frage(betrieb, "/benutzer", "POST", {
             "aktion": "anlegen", "name": chef, "rolle": "chef", "passwort": passwort})
@@ -259,12 +433,24 @@ class Verwaltung:
             raise Fehler(f"Das Chef-Konto {chef} ließ sich nicht anlegen (Antwort "
                          f"{antwort['status']}). Der Betrieb läuft; das Konto bitte in der "
                          "Oberfläche mit dem Zugangs-Token anlegen.")
-        (self.ordner / "eingang" / f"{betrieb}.caddy").write_text(caddy_eintrag(betrieb, domain))
-        self._eingang("exec", "-T", "caddy", "caddy", "reload", "--config",
-                      "/etc/caddy/Caddyfile")
+        if demo:
+            self._lade_demo(betrieb, geraete)
+        port = self._port(betrieb)
+        ziel = (None if art == "eigen" else
+                f"127.0.0.1:{port}" if art == "port" and port is not None else f"wt-{betrieb}:8080")
+        eintrag = self.ordner / "eingang" / f"{betrieb}.caddy"
+        eintrag.write_text(caddy_eintrag(betrieb, domain, ziel))
+        try:
+            self._caddy_neu_laden(art)
+        except Fehler:
+            # Caddy lehnt die neue Konfiguration ab und läuft mit der alten weiter. Die
+            # Datei kommt wieder weg, damit das nächste Neuladen nicht daran scheitert;
+            # derselbe Befehl setzt das Anlegen später fort.
+            eintrag.unlink()
+            raise
         return {"betrieb": betrieb, "adresse": f"https://{betrieb}.{domain}", "version": version,
                 "chef": chef, "passwort": passwort, "geraete": geraete,
-                "fortgesetzt": angefangen}
+                "fortgesetzt": angefangen, "demo": demo}
 
     def schlepper(self, betrieb: str, name: str) -> dict:
         self._vorhanden(betrieb)
@@ -303,10 +489,23 @@ class Verwaltung:
         Schlägt die Sicherung fehl, bleibt dieser Betrieb auf dem alten Stand.
         """
         ergebnis = []
-        for betrieb in ([self._vorhanden(nur)] if nur else self.betriebe()):
+        betriebe = [self._vorhanden(nur)] if nur else self.betriebe()
+        try:
+            if betriebe:
+                self._baue_image()
+        except Fehler as exc:
+            return [{"betrieb": b, "ok": False, "fehler": f"Bau fehlgeschlagen: {exc}"}
+                    for b in betriebe]
+        for betrieb in betriebe:
             try:
                 self._sichere(betrieb)
-                self._compose(betrieb, "up", "-d", "--build")
+                # geänderte Angaben zur Auftragsverarbeitung gelten nach dem Neustart
+                datei = self._env(betrieb)
+                neu = mit_avv(datei.read_text(), self._einstellungen())
+                if neu != datei.read_text():
+                    schreibe_geheim(datei, neu)
+                self._uebernimm_image(betrieb)
+                self._compose(betrieb, "up", "-d")
                 ergebnis.append({"betrieb": betrieb, "ok": True,
                                  "version": self._warte_bis_bereit(betrieb)})
             except Fehler as exc:
@@ -334,6 +533,10 @@ def _zeige_zugang(e: dict) -> None:
         print("\nDas Start-Passwort wird nur jetzt angezeigt. Der Betrieb ändert es nach der "
               "ersten\nAnmeldung unter \"Mein Konto\" und legt weitere Konten unter "
               "\"Benutzer\" an.")
+    if e.get("demo"):
+        print("\nDemodaten sind eingespielt: drei Schläge und ein Arbeitstag von gestern. Die "
+              "Auswertung\nläuft im Hintergrund und ist nach kurzer Zeit in der Oberfläche zu "
+              "sehen.")
     _zeige_geraete(e)
 
 
@@ -357,6 +560,8 @@ def main(argumente: list[str] | None = None, verwaltung: Verwaltung | None = Non
                    help="Namen der Logger, durch Komma getrennt (Standard: schlepper1)")
     p.add_argument("--betriebsart", default="konventionell", choices=["bio", "konventionell"])
     p.add_argument("--chef", default="chef", help="Benutzername des ersten Kontos")
+    p.add_argument("--demo", action="store_true",
+                   help="Testschläge und einen Arbeitstag einspielen (für Testbetriebe)")
     p = befehle.add_parser("schlepper", help="weiteren Logger für einen Betrieb anlegen")
     p.add_argument("betrieb")
     p.add_argument("name")
@@ -368,7 +573,7 @@ def main(argumente: list[str] | None = None, verwaltung: Verwaltung | None = Non
     try:
         if a.befehl == "anlegen":
             namen = [s.strip() for s in a.schlepper.split(",") if s.strip()]
-            _zeige_zugang(v.anlegen(a.betrieb, namen, a.betriebsart, a.chef))
+            _zeige_zugang(v.anlegen(a.betrieb, namen, a.betriebsart, a.chef, a.demo))
         elif a.befehl == "schlepper":
             ergebnis = v.schlepper(a.betrieb, a.name)
             print(f"Schlepper {a.name} für {a.betrieb} angelegt.")

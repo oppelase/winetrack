@@ -180,6 +180,22 @@ CREATE TABLE IF NOT EXISTS sitzungen (
     gueltig_bis REAL NOT NULL,
     token TEXT
 ) WITHOUT ROWID;
+-- Zustimmungen zum Vertrag zur Auftragsverarbeitung: nur anlegen, nie ändern oder löschen
+CREATE TABLE IF NOT EXISTS avv_zustimmungen (
+    id INTEGER PRIMARY KEY,
+    version TEXT NOT NULL,
+    text TEXT NOT NULL,
+    pruefwert TEXT NOT NULL,
+    auftraggeber TEXT NOT NULL,
+    anschrift TEXT NOT NULL,
+    benutzer_id INTEGER,
+    benutzer_name TEXT NOT NULL,
+    zeit REAL NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS avv_unveraenderlich BEFORE UPDATE ON avv_zustimmungen
+BEGIN SELECT RAISE(ABORT, 'Zustimmungen zur Auftragsverarbeitung sind unveränderlich'); END;
+CREATE TRIGGER IF NOT EXISTS avv_unloeschbar BEFORE DELETE ON avv_zustimmungen
+BEGIN SELECT RAISE(ABORT, 'Zustimmungen zur Auftragsverarbeitung sind unveränderlich'); END;
 """
 
 # Spalten, die nach der ersten Version hinzugekommen sind: (Tabelle, Spalte, Definition)
@@ -971,6 +987,25 @@ class Datenbank:
                 "ORDER BY kennung", (antragsjahr,))]
 
     # ---------------------------------------------- Benutzer und Anmeldung
+
+    # ------------------------------------------------- Auftragsverarbeitung
+
+    def lege_avv_zustimmung_an(self, version: str, text: str, pruefwert: str, auftraggeber: str,
+                               anschrift: str, benutzer_id: int, benutzer_name: str,
+                               zeit: float) -> None:
+        with self.verbindung() as con:
+            con.execute(
+                "INSERT INTO avv_zustimmungen (version, text, pruefwert, auftraggeber, anschrift, "
+                "benutzer_id, benutzer_name, zeit) VALUES (?,?,?,?,?,?,?,?)",
+                (version, text, pruefwert, auftraggeber, anschrift, benutzer_id, benutzer_name,
+                 zeit))
+
+    def avv_zustimmung(self, version: str) -> dict | None:
+        """Die erste Zustimmung zu dieser Fassung des Vertrags, falls es eine gibt."""
+        with self.verbindung() as con:
+            z = con.execute("SELECT * FROM avv_zustimmungen WHERE version = ? ORDER BY id LIMIT 1",
+                            (version,)).fetchone()
+            return dict(z) if z else None
 
     def liste_benutzer(self) -> list[dict]:
         with self.verbindung() as con:

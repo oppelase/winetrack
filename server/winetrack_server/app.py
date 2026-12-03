@@ -19,6 +19,8 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from . import __version__
+from .avv import VERSION as AVV_VERSION
+from .avv import avv_routen
 from .buero import ARBEITSGAENGE, buero_routen
 from .db import Datenbank
 from .dienste import (
@@ -74,7 +76,7 @@ def erzeuge_app(cfg: Einstellungen) -> Starlette:
 
     # ------------------------------------------------------------ Zugang
 
-    zugang = Zugang(db, cfg.admin_token)
+    zugang = Zugang(db, cfg.admin_token, AVV_VERSION if cfg.avv is not None else None)
 
     def logger_bekannt(request: Request) -> str | None:
         device = request.headers.get("x-device", "")
@@ -122,6 +124,11 @@ def erzeuge_app(cfg: Einstellungen) -> Starlette:
         device = logger_bekannt(request)
         if device is None:
             return _fehler("Unbekannter Logger oder falscher Schlüssel.", 401)
+        if await run_in_threadpool(zugang.avv_offen) and not gleich(
+                request.headers.get("x-admin-token", ""), cfg.admin_token):
+            # 503: Der Logger behält die Datei und sendet später noch einmal
+            return _fehler("Der Betrieb hat dem Vertrag zur Auftragsverarbeitung noch nicht "
+                           "zugestimmt.", 503)
         roh = await _lies_begrenzt(request, MAX_UPLOAD)
         if roh is None:
             return _fehler("Der Upload ist zu groß.", 413)
@@ -424,8 +431,10 @@ def erzeuge_app(cfg: Einstellungen) -> Starlette:
         # Aussehen und Schriften: ohne Anmeldung, weil die Anmeldeseite sie braucht
         Mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static"),
         *konten_routen(db, cfg, zugang),
+        *(avv_routen(db, cfg.avv, zugang, cfg.betriebsart) if cfg.avv is not None else []),
         *buero_routen(db, cfg, hintergrund, zugang),
         *feld_routen(db, cfg, hintergrund, ARBEITSGAENGE, zugang),
     ])
     app.state.hintergrund = hintergrund
+    app.state.avv = cfg.avv is not None
     return app

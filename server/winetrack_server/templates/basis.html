@@ -15,6 +15,7 @@
     {% if ich %}<form method="post" action="/abmelden" class="konto">
       <span>{{ ich.name }} ({{ ich.rolle_text }})</span>
       {% if ich.id is not none %}<a href="/konto">Mein Konto</a>{% endif %}
+      {% if request.app.state.avv %}<a href="/auftragsverarbeitung">Auftragsverarbeitung</a>{% endif %}
       <button>Abmelden</button></form>{% endif %}
   </div>
   {% if ich %}<nav>

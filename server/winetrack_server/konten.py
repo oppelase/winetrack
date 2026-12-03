@@ -215,7 +215,7 @@ def konten_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
 
     # ---------------------------------------------------- eigenes Konto
 
-    @zugang.schutz()
+    @zugang.schutz(ohne_avv=True)  # Passwort ändern geht auch vor dem Vertrag
     async def konto(request: Request) -> Response:
         ich = zugang.benutzer(request)
         assert ich is not None

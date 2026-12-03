@@ -1,0 +1,96 @@
+<article class="vertrag">
+<h2>Vertrag zur Auftragsverarbeitung nach Art. 28 DSGVO</h2>
+<p><small>Fassung {{ version }}</small></p>
+
+<p><b>Auftraggeber (Verantwortlicher):</b>
+{% if auftraggeber %}{{ auftraggeber }}, {{ anschrift }}{% else %}der Betrieb, der diesem Vertrag in Wine-Track zustimmt{% endif %}</p>
+<p><b>Auftragnehmer (Auftragsverarbeiter):</b> {{ a.anbieter }}, {{ a.anschrift }}, E-Mail {{ a.email }}</p>
+
+<h3>§ 1 Gegenstand und Dauer</h3>
+<p>(1) Der Auftragnehmer stellt dem Auftraggeber die Software Wine-Track auf einem von ihm
+betriebenen Server zur Verfügung, als eigene Instanz nur für den Auftraggeber. Wine-Track
+erfasst mit einem Logger auf dem Schlepper die Fahrspur, ordnet sie den Schlägen zu und
+führt die Arbeitszeit- und Pflanzenschutz-Aufzeichnung des Auftraggebers.</p>
+<p>(2) Die Bereitstellung dient der Erprobung von Wine-Track und ist unentgeltlich.</p>
+<p>(3) Der Vertrag gilt, solange der Auftragnehmer die Instanz für den Auftraggeber betreibt.
+Beide Seiten können ihn jederzeit in Textform (z. B. per E-Mail) beenden.</p>
+
+<h3>§ 2 Art und Zweck der Verarbeitung, Daten, Betroffene</h3>
+<p>(1) Der Auftragnehmer speichert die Daten, die der Auftraggeber und seine Logger an die
+Instanz senden, wertet sie mit der Software aus, sichert sie und stellt sie dem Auftraggeber
+im Browser bereit. Eine Verarbeitung für eigene Zwecke des Auftragnehmers findet nicht statt.</p>
+<p>(2) Arten der Daten:</p>
+<ul>
+  <li>Positionsdaten der Schlepper mit Zeitpunkt (RTK-GPS), daraus Einsätze, Fahrten, Arbeits-, Stand- und Pausenzeiten</li>
+  <li>Zuordnung von Fahrern und Anbaugeräten über Bluetooth-Beacons (Name des Fahrers, Adresse des Beacons)</li>
+  <li>Benutzerkonten des Auftraggebers (Benutzername, Rolle, Prüfwert des Passworts, Anmeldesitzungen)</li>
+  <li>Flächen des Betriebs aus dem Gemeinsamen Antrag und die Pflanzenschutz-Aufzeichnung</li>
+</ul>
+<p>(3) Betroffene sind die Beschäftigten und Fahrer des Auftraggebers, die Inhaber und
+Benutzer des Betriebs.</p>
+
+<h3>§ 3 Weisungen</h3>
+<p>(1) Der Auftragnehmer verarbeitet die Daten nur auf dokumentierte Weisung des
+Auftraggebers. Die Weisungen sind in diesem Vertrag und in den Einstellungen festgelegt,
+die der Auftraggeber in Wine-Track selbst vornimmt. Weitere Weisungen erteilt der
+Auftraggeber in Textform.</p>
+<p>(2) Hält der Auftragnehmer eine Weisung für rechtswidrig, weist er den Auftraggeber
+unverzüglich darauf hin.</p>
+
+<h3>§ 4 Pflichten des Auftragnehmers</h3>
+<p>(1) Personen, die beim Auftragnehmer Zugang zu den Daten haben, sind zur Vertraulichkeit
+verpflichtet.</p>
+<p>(2) Der Auftragnehmer trifft die technischen und organisatorischen Maßnahmen nach der
+Anlage und hält sie auf dem Stand der Technik. Er darf sie ändern, wenn das Schutzniveau
+nicht sinkt.</p>
+<p>(3) Der Auftragnehmer unterstützt den Auftraggeber bei Anfragen Betroffener (Auskunft,
+Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit, Widerspruch) und bei seinen
+Pflichten nach Art. 32 bis 36 DSGVO, soweit ihm das möglich ist.</p>
+<p>(4) Eine Verletzung des Schutzes personenbezogener Daten meldet der Auftragnehmer dem
+Auftraggeber unverzüglich, sobald er davon erfährt, mit den Angaben, die er dazu hat.</p>
+<p>(5) Der Auftragnehmer greift auf die Daten nur zu, soweit es für Betrieb, Sicherung,
+Aktualisierung und Fehlerbehebung der Instanz nötig ist oder der Auftraggeber darum bittet.</p>
+
+<h3>§ 5 Unterauftragsverarbeiter</h3>
+<p>(1) Der Auftraggeber ist mit folgenden Unterauftragsverarbeitern einverstanden:</p>
+{% if a.unterauftraege %}<ul>{% for u in a.unterauftraege %}<li>{{ u }}</li>{% endfor %}</ul>
+{% else %}<p>keine</p>{% endif %}
+<p>(2) Weitere oder andere Unterauftragsverarbeiter kündigt der Auftragnehmer vorher in
+Textform an. Der Auftraggeber kann widersprechen und den Vertrag in diesem Fall beenden.
+Der Auftragnehmer verpflichtet Unterauftragsverarbeiter vertraglich auf dieselben
+Datenschutzpflichten.</p>
+<p>(3) Eine Verarbeitung außerhalb der Europäischen Union oder des Europäischen
+Wirtschaftsraums findet nicht statt.</p>
+
+<h3>§ 6 Rechte des Auftraggebers</h3>
+<p>Der Auftraggeber kann sich von der Einhaltung dieses Vertrags überzeugen, insbesondere
+durch Auskünfte des Auftragnehmers und nach Absprache durch eine Prüfung. Der Auftragnehmer
+stellt ihm die dafür nötigen Informationen zur Verfügung.</p>
+
+<h3>§ 7 Ende des Vertrags</h3>
+<p>(1) Nach Ende des Vertrags übergibt der Auftragnehmer dem Auftraggeber seine Daten
+vollständig: die Datenbank der Instanz und auf Wunsch die Auswertungen als CSV. Der
+Auftraggeber bleibt für die Aufbewahrung seiner Pflanzenschutz-Aufzeichnungen
+verantwortlich.</p>
+<p>(2) Danach löscht der Auftragnehmer die Instanz, ihre Daten und ihre Sicherungen,
+spätestens drei Monate nach Vertragsende, soweit keine gesetzliche Pflicht zur
+Aufbewahrung besteht. Er bestätigt die Löschung auf Wunsch in Textform.</p>
+
+<h3>§ 8 Schlussbestimmungen</h3>
+<p>(1) Der Vertrag wird elektronisch geschlossen (Art. 28 Abs. 9 DSGVO): durch die
+Zustimmung eines Chef-Kontos des Auftraggebers in Wine-Track. Der zugestimmte Text wird
+unverändert gespeichert und kann jederzeit heruntergeladen werden.</p>
+<p>(2) Es gilt deutsches Recht. Ist eine Bestimmung unwirksam, bleibt der Vertrag im
+Übrigen wirksam.</p>
+
+<h3>Anlage: Technische und organisatorische Maßnahmen</h3>
+<ul>
+  <li><b>Trennung:</b> Jeder Betrieb hat eine eigene Instanz mit eigener Datenbank, eigenem Container und eigener Adresse. Betriebe sehen voneinander nichts.</li>
+  <li><b>Verschlüsselte Übertragung:</b> Browser und Logger erreichen die Instanz nur über HTTPS.</li>
+  <li><b>Zugang:</b> Jede Person hat ein eigenes Konto. Passwörter werden nur als Prüfwert (scrypt) gespeichert. Wiederholte Fehlversuche bei der Anmeldung werden gebremst. Logger melden sich mit einem eigenen Schlüssel je Gerät an.</li>
+  <li><b>Server:</b> Rechenzentrum in der Europäischen Union, Standort wie bei den Unterauftragsverarbeitern angegeben. Verwaltung des Servers nur durch den Auftragnehmer mit SSH-Schlüssel, ohne Passwort-Anmeldung.</li>
+  <li><b>Verfügbarkeit:</b> Tägliche automatische Sicherung der Datenbank, mit Prüfung jeder Sicherung. Vor jeder Aktualisierung wird gesichert.</li>
+  <li><b>Integrität:</b> Bestätigte Pflanzenschutz-Einträge sind gesperrt und lassen sich nur mit Begründung stornieren.</li>
+  <li><b>Datensparsamkeit:</b> Der Logger speichert nur eingetragene Beacons, keine fremden Bluetooth-Geräte. Wie lange sekundengenaue Positionen aufbewahrt werden, lässt sich einstellen.</li>
+</ul>
+</article>

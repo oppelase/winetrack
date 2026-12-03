@@ -22,6 +22,7 @@ from .auswertung import (
     erkenne_fahrten,
     kennzahlen_im_zeitraum,
 )
+from .avv import AvvAngaben
 from .bvl import QUELLE as BVL_QUELLE
 from .db import HANDARBEIT, Datenbank
 from .geo import utm_vorwaerts
@@ -54,6 +55,7 @@ class Einstellungen:
     sicherung_tage: int = 30                    # alle Sicherungen dieser Tage behalten
     sicherung_monate: int = 36                  # danach die erste jedes Monats behalten
     bvl_quelle: str = BVL_QUELLE                # Pflanzenschutzmittel-Verzeichnis des BVL
+    avv: AvvAngaben | None = None               # Vertrag zur Auftragsverarbeitung nötig
 
     @property
     def tz(self) -> ZoneInfo:

@@ -22,11 +22,12 @@ from mehrbetrieb.verwalten import (
     caddy_eintrag,
     lies_env,
     main,
+    mit_avv,
     mit_schlepper,
     pruefe_betrieb,
     pruefe_schlepper,
 )
-from testhilfen import ADMIN, starte_server
+from testhilfen import ADMIN, SCHLUESSEL, starte_server, warte_auf_auswertung
 
 
 class Docker:
@@ -132,14 +133,17 @@ def test_betrieb_anlegen(ordner, server):
     assert (ordner / "eingang" / "mustergut.caddy").read_text().startswith(
         "mustergut.wine-track.test.de {")
 
-    # erst Eingang, dann der Betrieb im eigenen Projekt, zuletzt Caddy neu laden
+    # erst Eingang, dann einmal bauen, das Image dem Betrieb geben, ihn starten, zuletzt
+    # Caddy neu laden
     assert docker.kurz() == [
         "-f docker-compose.yml up -d",
+        "-t winetrack-server:neu ../server",
+        "winetrack-server:neu winetrack-server:mustergut",
         "-p winetrack-mustergut -f betrieb.yml",
         "-f docker-compose.yml exec -T caddy caddy reload --config /etc/caddy/Caddyfile",
     ]
-    befehl, umgebung = docker.befehle[1]
-    assert befehl[-3:] == ["up", "-d", "--build"] and umgebung == {"BETRIEB": "mustergut"}
+    befehl, umgebung = docker.befehle[3]
+    assert befehl[-2:] == ["up", "-d"] and umgebung == {"BETRIEB": "mustergut"}
     # das Passwort steht in keiner Befehlszeile
     assert not any(e["passwort"] in " ".join(b) for b, _ in docker.befehle)
 
@@ -233,8 +237,12 @@ def test_aktualisieren_sichert_zuerst(ordner, server, tmp_path):
     # Die Sicherung gibt es wirklich. Je nach Uhrzeit hat der Server beim Start schon
     # selbst eine angelegt, deshalb nicht auf genau eine Datei prüfen.
     assert list((tmp_path / "sicherung").glob("winetrack_*.sqlite.gz"))
-    assert docker.kurz() == ["-p winetrack-mustergut -f betrieb.yml"]
-    assert docker.befehle[1][0][-3:] == ["up", "-d", "--build"]
+    # einmal bauen, dann sichern, Image übernehmen, neu starten
+    assert docker.kurz() == ["-t winetrack-server:neu ../server",
+                             "winetrack-server:neu winetrack-server:mustergut",
+                             "-p winetrack-mustergut -f betrieb.yml"]
+    assert docker.befehle[0][0][:2] == ["docker", "build"] and "exec" in docker.befehle[1][0]
+    assert [b for b, _ in docker.befehle if b[-2:] == ["up", "-d"]]
     with pytest.raises(Fehler, match="gibt es nicht"):
         v.aktualisieren("mueller")
 
@@ -247,7 +255,8 @@ def test_ohne_sicherung_kein_update(ordner, tmp_path):
         docker.befehle.clear()
         ergebnis, = v.aktualisieren()
         assert not ergebnis["ok"] and "Sicherung fehlgeschlagen" in ergebnis["fehler"]
-        assert docker.kurz() == []  # kein Neubau ohne Sicherung
+        # gebaut wird vorab; der Betrieb läuft aber ohne Sicherung nicht mit dem neuen Image
+        assert docker.kurz() == ["-t winetrack-server:neu ../server"]
         assert main(["aktualisieren"], v) == 1
 
 
@@ -293,7 +302,9 @@ def test_fortsetzen_wenn_das_chef_konto_schon_besteht(ordner, server, capsys):
 
     with pytest.raises(Fehler, match="reload"):
         verwaltung(ordner, CaddyKaputt(server)).anlegen("mustergut", ["schlepper1"], "bio", "chef")
-    (ordner / "eingang" / "mustergut.caddy").unlink()  # die Adresse war noch nicht freigeschaltet
+    # Caddy hat die Adresse abgelehnt: Die Datei ist wieder weg, sonst scheiterte jedes
+    # weitere Neuladen daran
+    assert not (ordner / "eingang" / "mustergut.caddy").exists()
     v = verwaltung(ordner, Docker(server))
     assert main(["anlegen", "mustergut"], v) == 0
     ausgabe = capsys.readouterr().out
@@ -318,3 +329,147 @@ def test_jeder_betrieb_hat_sein_eigenes_image():
     from pathlib import Path
     text = (Path(__file__).parents[1] / "mehrbetrieb" / "betrieb.yml").read_text()
     assert "image: winetrack-server:${BETRIEB}" in text
+
+
+# ------------------------------------------- Eingang über einen vorhandenen Caddy
+
+def test_caddy_eintrag_fuer_fremden_caddy_ist_vollstaendig():
+    text = caddy_eintrag("mustergut", "wt.test.de", "127.0.0.1:18080")
+    assert "mustergut.wt.test.de {" in text and "reverse_proxy 127.0.0.1:18080" in text
+    # ein fremder Caddy kennt den Baustein "winetrack" nicht: alles steht in der Datei
+    assert "import" not in text and "max_size 60MB" in text and "-Server" in text
+    assert text.count("{") == text.count("}")
+
+
+def test_eingang_ueber_vorhandenen_caddy_container(ordner, server):
+    (ordner / ".env").write_text("WINETRACK_BASISDOMAIN=wt.test.de\n"
+                                 "WINETRACK_EINGANG=docker\nWINETRACK_CADDY_CONTAINER=pms-caddy\n")
+    docker = Docker(server)
+    e = verwaltung(ordner, docker).anlegen("mustergut", ["schlepper1"], "bio", "chef")
+    assert e["adresse"] == "https://mustergut.wt.test.de"
+    # kein eigener Caddy; der vorhandene kommt ins gemeinsame Netz und lädt neu
+    assert [" ".join(b[1:]) for b, _ in docker.befehle if "python" not in b][:3] == [
+        "network inspect winetrack-eingang",
+        "inspect -f {{json .NetworkSettings.Networks}} pms-caddy",
+        "network connect winetrack-eingang pms-caddy",
+    ]
+    assert docker.kurz()[3:] == ["-t winetrack-server:neu ../server",
+                                 "winetrack-server:neu winetrack-server:mustergut",
+                                 "-p winetrack-mustergut -f betrieb.yml",
+                                 "pms-caddy caddy reload --config /etc/caddy/Caddyfile"]
+    eintrag = (ordner / "eingang" / "mustergut.caddy").read_text()
+    assert "reverse_proxy wt-mustergut:8080" in eintrag and "import" not in eintrag
+
+
+def test_eingang_ueber_caddy_auf_dem_server(ordner, server):
+    (ordner / ".env").write_text("WINETRACK_BASISDOMAIN=wt.test.de\nWINETRACK_EINGANG=port\n"
+                                 "WINETRACK_CADDY_NEULADEN=sudo systemctl reload caddy\n")
+    docker = Docker(server)
+    v = verwaltung(ordner, docker)
+    v.anlegen("mustergut", ["schlepper1"], "bio", "chef")
+    v.anlegen("weingut-weber", ["schlepper1"], "bio", "chef2")  # derselbe Testserver
+    # jeder Betrieb hat seinen eigenen Port, nur auf dem Server selbst erreichbar
+    assert "reverse_proxy 127.0.0.1:18080" in (ordner / "eingang" / "mustergut.caddy").read_text()
+    assert "reverse_proxy 127.0.0.1:18081" in (
+        ordner / "eingang" / "weingut-weber.caddy").read_text()
+    start = next((b, u) for b, u in docker.befehle if b[-2:] == ["up", "-d"])
+    assert start[0][:9] == ["docker", "compose", "-p", "winetrack-mustergut", "-f",
+                            "betrieb.yml", "-f", "betrieb-port.yml", "up"]
+    assert start[1] == {"BETRIEB": "mustergut", "WINETRACK_EINGANG_PORT": "18080"}
+    assert ["sudo", "systemctl", "reload", "caddy"] in [b for b, _ in docker.befehle]
+    # auch ein späterer Neustart (Update) behält den Port
+    docker.befehle.clear()
+    v.aktualisieren("mustergut")
+    assert docker.befehle[-1][1]["WINETRACK_EINGANG_PORT"] == "18080"
+
+
+def test_eingang_falsch_eingestellt(ordner):
+    for zusatz, meldung in (("WINETRACK_EINGANG=nginx\n", "eigen, docker oder port"),
+                            ("WINETRACK_EINGANG=docker\n", "WINETRACK_CADDY_CONTAINER"),
+                            ("WINETRACK_EINGANG=port\n", "WINETRACK_CADDY_NEULADEN")):
+        (ordner / ".env").write_text("WINETRACK_BASISDOMAIN=wt.test.de\n" + zusatz)
+        docker = Docker()
+        with pytest.raises(Fehler, match=meldung):
+            verwaltung(ordner, docker).anlegen("mustergut", ["schlepper1"], "bio", "chef")
+        assert docker.befehle == [] and not (ordner / "betriebe").exists()
+
+
+# ------------------------------------------------------------- Demodaten
+
+def test_testbetrieb_mit_demodaten(ordner, server, capsys):
+    from mehrbetrieb.verwalten import betriebs_env, demodaten, schreibe_geheim
+
+    # Der Testserver kennt nur die Schlüssel aus den Testhilfen: Der Betrieb wird mit
+    # ihnen angelegt, als wäre ein erster Versuch abgebrochen.
+    schreibe_geheim(ordner / "betriebe" / "mustergut" / ".env",
+                    betriebs_env("bio", dict(SCHLUESSEL), "x" * 48))
+    v = Verwaltung(ordner, laeufer=Docker(server), warte=lambda s: None, demo=demodaten)
+    assert main(["anlegen", "mustergut", "--demo"], v) == 0
+    assert "Demodaten sind eingespielt" in capsys.readouterr().out
+
+    kopf = {"X-Admin-Token": ADMIN}
+    schlaege = requests.get(f"{server}/api/v1/schlaege", headers=kopf, timeout=10).json()
+    assert sorted(s["name"] for s in schlaege) == ["Am Berg", "Hinterm Wald", "Im Tal"]
+    warte_auf_auswertung(server)
+    einsaetze = requests.get(f"{server}/api/v1/einsaetze", headers=kopf, timeout=10).json()
+    assert len(einsaetze) >= 3
+
+
+def test_demodaten_brauchen_einen_schlepper(ordner, server):
+    v = Verwaltung(ordner, laeufer=Docker(server), warte=lambda s: None,
+                   demo=lambda: (b"", b""))
+    with pytest.raises(Fehler, match="mindestens einen Schlepper"):
+        v.anlegen("mustergut", [], "bio", "chef", demo=True)
+    # die Adresse wird nicht freigeschaltet; derselbe Befehl mit Schlepper setzt fort
+    assert not (ordner / "eingang" / "mustergut.caddy").exists()
+
+
+# ------------------------------------------------- Auftragsverarbeitung
+
+def test_angaben_zur_auftragsverarbeitung_gehen_an_jeden_betrieb(ordner, server):
+    avv = ("WINETRACK_AVV=ja\nWINETRACK_AVV_ANBIETER=Max Betreiber\n"
+           "WINETRACK_AVV_ANSCHRIFT=Weg 1, 12345 Ort\nWINETRACK_AVV_EMAIL=a@example.org\n")
+    (ordner / ".env").write_text("WINETRACK_BASISDOMAIN=wt.test.de\n" + avv)
+    v = verwaltung(ordner, Docker(server))
+    v.anlegen("mustergut", ["schlepper1"], "bio", "chef")
+    env = ordner / "betriebe" / "mustergut" / ".env"
+    werte = lies_env(env.read_text())
+    assert werte["WINETRACK_AVV"] == "ja" and werte["WINETRACK_AVV_ANBIETER"] == "Max Betreiber"
+    # die Einstellungen ergeben einen Server, der den Vertrag verlangt
+    from winetrack_server.asgi import einstellungen_aus_umgebung
+    assert einstellungen_aus_umgebung(werte).avv is not None
+
+    # geänderte Angaben kommen beim Aktualisieren an, der Rest der .env bleibt
+    (ordner / ".env").write_text("WINETRACK_BASISDOMAIN=wt.test.de\n"
+                                 + avv.replace("Max Betreiber", "Erika Betreiberin"))
+    vorher = lies_env(env.read_text())
+    assert v.aktualisieren()[0]["ok"]
+    nachher = lies_env(env.read_text())
+    assert nachher["WINETRACK_AVV_ANBIETER"] == "Erika Betreiberin"
+    assert {k: w for k, w in nachher.items() if not k.startswith("WINETRACK_AVV")} == {
+        k: w for k, w in vorher.items() if not k.startswith("WINETRACK_AVV")}
+
+
+def test_ohne_angaben_bleibt_die_env_unveraendert():
+    text = "WINETRACK_ADMIN_TOKEN=x\nWINETRACK_AVV=ja\n"
+    assert mit_avv(text, {"WINETRACK_BASISDOMAIN": "wt.test.de"}) == text
+    assert mit_avv("A=1\n", {"WINETRACK_AVV": "ja"}) == "A=1\nWINETRACK_AVV=ja\n"
+
+
+def test_bau_fehlgeschlagen_kein_betrieb_wird_angefasst(ordner, server):
+    class BauKaputt(Docker):
+        def __call__(self, befehl, eingabe=None, umgebung=None) -> str:
+            if befehl[:2] == ["docker", "build"] and self.kaputt:
+                self.befehle.append((befehl, umgebung))
+                raise Fehler("docker build … ist fehlgeschlagen: kein Speicher")
+            return super().__call__(befehl, eingabe, umgebung)
+
+    docker = BauKaputt(server)
+    docker.kaputt = False
+    v = verwaltung(ordner, docker)
+    v.anlegen("mustergut", ["schlepper1"], "bio", "chef")
+    docker.kaputt = True
+    docker.befehle.clear()
+    ergebnis, = v.aktualisieren()
+    assert not ergebnis["ok"] and "Bau fehlgeschlagen" in ergebnis["fehler"]
+    assert docker.kurz() == ["-t winetrack-server:neu ../server"]  # nichts gesichert, getaggt

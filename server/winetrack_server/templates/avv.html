@@ -1,0 +1,31 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h2>Auftragsverarbeitung</h2>
+{% if zustimmung %}
+<p class="meldung">Der Vertrag (Fassung {{ avv_version }}) ist abgeschlossen: am {{ zeit }} durch
+<b>{{ zustimmung.benutzer_name }}</b> für {{ zustimmung.auftraggeber }}.</p>
+<p><a href="/auftragsverarbeitung/vertrag.html">Vertrag als Datei herunterladen</a></p>
+{% else %}
+<p>Wine-Track läuft für Ihren Betrieb auf einem Server, den ein anderer betreibt. Dafür
+schreibt die Datenschutz-Grundverordnung einen Vertrag zur Auftragsverarbeitung vor. Bitte
+lesen Sie ihn und stimmen Sie zu, bevor Sie Wine-Track nutzen.</p>
+{% if not ich.chef or ich.id is none %}
+<p class="hinweis-box">Zustimmen kann nur ein Chef Ihres Betriebs mit eigenem Konto. Bis dahin
+ist Wine-Track gesperrt.</p>
+{% endif %}
+{% endif %}
+
+<div class="vertrag-text">{{ text | safe }}</div>
+
+{% if not zustimmung and ich.chef and ich.id is not none %}
+<h2>Zustimmen</h2>
+<form method="post" action="/auftragsverarbeitung">
+  <p><label>Betrieb (Name, wie im Vertrag) <input name="auftraggeber" maxlength="200" required></label></p>
+  <p><label>Anschrift des Betriebs <input name="anschrift" maxlength="300" required size="50"></label></p>
+  <p><label><input type="checkbox" name="zustimmung" value="ja" required>
+    Ich habe den Vertrag gelesen und schließe ihn im Namen des Betriebs ab.</label></p>
+  <button>Vertrag abschließen</button>
+  <small>Gespeichert werden der vollständige Text, Ihr Benutzername und der Zeitpunkt.</small>
+</form>
+{% endif %}
+{% endblock %}
