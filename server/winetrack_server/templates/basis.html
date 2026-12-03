@@ -26,6 +26,7 @@
     <a href="/mittel" class="{{ 'aktiv' if seite == 'mittel' }}">Mittel</a>
     <a href="/bbch" class="{{ 'aktiv' if seite == 'bbch' }}">BBCH-Stand</a>
     <a href="/beacons" class="{{ 'aktiv' if seite == 'beacons' }}">Fahrer &amp; Geräte</a>
+    {% if ich and ich.chef %}<a href="/schlepper" class="{{ 'aktiv' if seite == 'schlepper' }}">Schlepper</a>{% endif %}
     {% if ich and ich.chef %}<a href="/benutzer" class="{{ 'aktiv' if seite == 'benutzer' }}">Benutzer</a>{% endif %}
   </nav>{% endif %}
 </header>

@@ -168,7 +168,7 @@ cd mehrbetrieb
 cp .env.example .env          # WINETRACK_BASISDOMAIN und SICHERUNG_BASIS eintragen
 
 python3 verwalten.py anlegen mustergut --betriebsart bio --schlepper schlepper1
-python3 verwalten.py schlepper mustergut schlepper2   # weiterer Logger
+python3 verwalten.py schlepper mustergut schlepper2   # weiterer Logger (geht auch in der Oberfläche)
 python3 verwalten.py liste                            # Zustand aller Betriebe
 ```
 
@@ -193,7 +193,7 @@ unter "Mein Konto". Das Zugangs-Token jedes Betriebs bleibt beim Betreiber des S
 **Testbetriebe mit Demodaten:** `python3 verwalten.py anlegen mustergut --demo` spielt
 nach dem Anlegen drei Testschläge und einen Arbeitstag von gestern ein. So sehen
 Testbenutzer sofort Einsätze, auch ohne Logger am Schlepper. Weitere Konten legt der Chef
-in der Oberfläche unter "Benutzer" an.
+in der Oberfläche unter "Benutzer" an, weitere Schlepper unter "Schlepper".
 
 **Server mit vorhandenem Caddy.** Läuft auf dem Server schon ein Caddy für ein anderes
 Projekt, startet Wine-Track keinen zweiten, sondern nutzt diesen. In `.env`:
@@ -542,6 +542,16 @@ eines Einsatzes (z. B. Nachfüllen am Feldrand, bis `WINETRACK_LUECKE_MAX_S`) bl
 Teil des Einsatzes.
 
 ## Logger auf dem Raspberry Pi
+
+**Schlepper anlegen.** Jeder Logger meldet sich mit einem Namen und einem eigenen
+Schlüssel beim Server an. Den legt der Chef in der Oberfläche unter "Schlepper" an:
+Name eingeben, "Schlepper anlegen". Wine-Track zeigt dann **einmalig** die drei Zeilen
+`device`, `server_url` und `api_schluessel` für die `logger.toml` an. Der Schlepper kann
+sofort senden, ein Neustart des Servers ist nicht nötig. Auf derselben Seite bekommt ein
+Logger einen neuen Schlüssel (Pi verloren oder getauscht; der alte gilt dann nicht mehr)
+oder wird gesperrt. Gelöscht wird ein Schlepper nie, weil seine Einsätze an seinem Namen
+hängen. Logger aus `WINETRACK_GERAETE` in der `.env` gelten weiter wie bisher und lassen
+sich nur dort ändern.
 
 ```bash
 sudo useradd --system --groups dialout,gpio,bluetooth winetrack

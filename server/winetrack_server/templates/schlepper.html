@@ -1,0 +1,49 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h2>Schlepper</h2>
+<p><small>Jeder Logger auf einem Schlepper meldet sich mit seinem Namen und einem eigenen Schlüssel beim
+Server an. Hier legen Sie neue Logger an, geben einem Logger einen neuen Schlüssel (etwa wenn ein Pi
+verloren ging oder getauscht wurde) und sperren ihn.</small></p>
+
+{% if neu %}
+<div class="hinweis-box">
+  <p><b>{{ neu.meldung }}</b> Diese Zeilen in <code>/etc/winetrack/logger.toml</code> auf dem Pi eintragen
+  (die vorhandenen Zeilen <code>device</code>, <code>server_url</code> und <code>api_schluessel</code> ersetzen)
+  und den Logger neu starten: <code>sudo systemctl restart winetrack-logger</code></p>
+  <pre>{{ neu.toml }}</pre>
+  <p><a href="data:text/plain;charset=utf-8,{{ neu.toml | urlencode }}" download="logger-{{ neu.name }}.txt">Als Datei speichern</a></p>
+  <p><b>Der Schlüssel wird nur jetzt angezeigt.</b> Wine-Track speichert ihn nicht und kann ihn später
+  nicht noch einmal zeigen. Geht er verloren, hier einfach einen neuen Schlüssel erzeugen.</p>
+</div>
+{% endif %}
+
+<form method="post" action="/schlepper">
+  <label>Name des Schleppers <input name="name" maxlength="40" pattern="[A-Za-z0-9_\-]{1,40}"
+    placeholder="z. B. fendt-209" autocomplete="off" required></label>
+  <button name="aktion" value="anlegen">Schlepper anlegen</button>
+  <small>Nur Buchstaben ohne Umlaute, Ziffern, - und _. Der Name erscheint bei jedem Einsatz und
+  lässt sich später nicht ändern.</small>
+</form>
+
+<div class="wrap"><table>
+  <tr><th>Name</th><th>Zustand</th><th>Letzte Daten</th><th>Schlüssel seit</th><th></th></tr>
+  {% for s in liste %}
+  <tr><td>{{ s.name }}</td>
+      <td>{{ "aktiv" if s.aktiv else "gesperrt" }}</td>
+      <td>{{ s.letzter_upload_text }}</td>
+      {% if s.aus_einstellungen %}
+      <td colspan="2"><small>in den Einstellungen des Servers eingetragen (WINETRACK_GERAETE),
+        dort zu ändern</small></td>
+      {% else %}
+      <td>{{ s.schluessel_seit_text }}</td>
+      <td><form method="post" action="/schlepper" style="margin:0">
+          <input type="hidden" name="name" value="{{ s.name }}">
+          <button name="aktion" value="schluessel" onclick="return confirm('Der bisherige Schlüssel gilt dann sofort nicht mehr. Der Logger sendet erst wieder, wenn der neue Schlüssel auf dem Pi eingetragen ist. Weiter?')">Neuer Schlüssel</button>
+          {% if s.aktiv %}<button name="aktion" value="sperren" onclick="return confirm('{{ s.name }} sperren? Der Server nimmt dann keine Daten mehr von diesem Logger an.')">Sperren</button>
+          {% else %}<button name="aktion" value="freigeben">Freigeben</button>{% endif %}</form></td>
+      {% endif %}</tr>
+  {% else %}<tr><td colspan="5">Noch kein Schlepper eingetragen.</td></tr>{% endfor %}
+</table></div>
+<p><small>Schlepper werden nicht gelöscht, nur gesperrt: Ihre Einsätze bleiben unter ihrem Namen erhalten.
+Ein gesperrter Logger hebt seine Daten auf und sendet sie, sobald er wieder freigegeben ist.</small></p>
+{% endblock %}

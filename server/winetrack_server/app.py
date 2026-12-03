@@ -36,6 +36,7 @@ from .dienste import (
 from .feld import feld_routen
 from .hintergrund import Hintergrund
 from .konten import konten_routen
+from .schlepper import logger_anmeldung, schlepper_routen
 from .shapefile_io import ShapefileFehler, lies_zip
 from .zugang import VORLAGEN, Zugang, gleich, stunden
 
@@ -78,12 +79,10 @@ def erzeuge_app(cfg: Einstellungen) -> Starlette:
 
     zugang = Zugang(db, cfg.admin_token, AVV_VERSION if cfg.avv is not None else None)
 
-    def logger_bekannt(request: Request) -> str | None:
-        device = request.headers.get("x-device", "")
-        erwartet = cfg.geraete_schluessel.get(device)
-        if erwartet is None or not gleich(request.headers.get("x-api-key", ""), erwartet):
-            return None
-        return device
+    async def logger_bekannt(request: Request) -> str | None:
+        return await run_in_threadpool(
+            logger_anmeldung, db, cfg, request.headers.get("x-device", ""),
+            request.headers.get("x-api-key", ""))
 
     async def _lies_begrenzt(request: Request, grenze: int) -> bytes | None:
         teile, groesse = [], 0
@@ -121,7 +120,7 @@ def erzeuge_app(cfg: Einstellungen) -> Starlette:
         return JSONResponse({"status": "ok", "version": __version__})
 
     async def logs_hochladen(request: Request) -> Response:
-        device = logger_bekannt(request)
+        device = await logger_bekannt(request)
         if device is None:
             return _fehler("Unbekannter Logger oder falscher Schlüssel.", 401)
         if await run_in_threadpool(zugang.avv_offen) and not gleich(
@@ -142,7 +141,7 @@ def erzeuge_app(cfg: Einstellungen) -> Starlette:
 
     async def logger_beacons(request: Request) -> Response:
         """Die im Büro eingetragenen Beacon-Adressen, damit der Logger sie nicht doppelt braucht."""
-        if logger_bekannt(request) is None:
+        if await logger_bekannt(request) is None:
             return _fehler("Unbekannter Logger oder falscher Schlüssel.", 401)
         return JSONResponse({"adressen": await run_in_threadpool(db.beacon_adressen)})
 
@@ -395,7 +394,8 @@ def erzeuge_app(cfg: Einstellungen) -> Starlette:
         """Lebenszeichen je Schlepper, damit ein stiller Ausfall im Büro auffällt."""
         jetzt = datetime.now(cfg.tz)
         liste = []
-        for device in sorted({*cfg.geraete_schluessel, *db.devices()}):
+        aktive = {z["name"] for z in db.liste_logger() if z["aktiv"]}
+        for device in sorted({*cfg.geraete_schluessel, *aktive, *db.devices()}):
             st = db.logger_status(device)
             for feld in ("letzter_upload", "letzter_punkt"):
                 wert = st[feld]
@@ -431,6 +431,7 @@ def erzeuge_app(cfg: Einstellungen) -> Starlette:
         # Aussehen und Schriften: ohne Anmeldung, weil die Anmeldeseite sie braucht
         Mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static"),
         *konten_routen(db, cfg, zugang),
+        *schlepper_routen(db, cfg, zugang),
         *(avv_routen(db, cfg.avv, zugang, cfg.betriebsart) if cfg.avv is not None else []),
         *buero_routen(db, cfg, hintergrund, zugang),
         *feld_routen(db, cfg, hintergrund, ARBEITSGAENGE, zugang),

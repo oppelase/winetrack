@@ -196,6 +196,18 @@ CREATE TRIGGER IF NOT EXISTS avv_unveraenderlich BEFORE UPDATE ON avv_zustimmung
 BEGIN SELECT RAISE(ABORT, 'Zustimmungen zur Auftragsverarbeitung sind unveränderlich'); END;
 CREATE TRIGGER IF NOT EXISTS avv_unloeschbar BEFORE DELETE ON avv_zustimmungen
 BEGIN SELECT RAISE(ABORT, 'Zustimmungen zur Auftragsverarbeitung sind unveränderlich'); END;
+-- Logger, die der Chef in der Oberfläche angelegt hat. Vom Schlüssel steht nur der
+-- Prüfwert hier. Logger werden nie gelöscht, nur gesperrt: Einsätze hängen am Namen.
+CREATE TABLE IF NOT EXISTS logger (
+    name TEXT PRIMARY KEY,
+    name_klein TEXT NOT NULL UNIQUE,
+    pruefwert TEXT NOT NULL,
+    aktiv INTEGER NOT NULL DEFAULT 1,
+    angelegt REAL NOT NULL,
+    schluessel_seit REAL NOT NULL
+) WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS logger_unloeschbar BEFORE DELETE ON logger
+BEGIN SELECT RAISE(ABORT, 'Logger werden nicht gelöscht, nur gesperrt'); END;
 """
 
 # Spalten, die nach der ersten Version hinzugekommen sind: (Tabelle, Spalte, Definition)
@@ -1006,6 +1018,41 @@ class Datenbank:
             z = con.execute("SELECT * FROM avv_zustimmungen WHERE version = ? ORDER BY id LIMIT 1",
                             (version,)).fetchone()
             return dict(z) if z else None
+
+    # ------------------------------------------------------------ Logger
+
+    def liste_logger(self) -> list[dict]:
+        """Die in der Oberfläche angelegten Logger, ohne Prüfwert des Schlüssels."""
+        with self.verbindung() as con:
+            return [dict(z) for z in con.execute(
+                "SELECT name, aktiv, angelegt, schluessel_seit FROM logger ORDER BY name_klein")]
+
+    def logger_eintrag(self, name: str) -> dict | None:
+        """Ein Logger mit dem Prüfwert seines Schlüssels (Groß- und Kleinschreibung zählt)."""
+        with self.verbindung() as con:
+            z = con.execute("SELECT * FROM logger WHERE name = ?", (name,)).fetchone()
+        return dict(z) if z else None
+
+    def lege_logger_an(self, name: str, pruefwert: str, zeit: float) -> None:
+        with self.verbindung() as con:
+            try:
+                con.execute(
+                    "INSERT INTO logger (name, name_klein, pruefwert, angelegt, schluessel_seit) "
+                    "VALUES (?,?,?,?,?)", (name, name.casefold(), pruefwert, zeit, zeit))
+            except sqlite3.IntegrityError:
+                raise ValueError(f"Einen Schlepper {name} gibt es schon.") from None
+
+    def aendere_logger(self, name: str, aktiv: bool | None = None,
+                       pruefwert: str | None = None, zeit: float | None = None) -> None:
+        """Sperrt, gibt frei oder setzt einen neuen Schlüssel; der alte gilt dann nicht mehr."""
+        with self.verbindung() as con:
+            if con.execute("SELECT 1 FROM logger WHERE name = ?", (name,)).fetchone() is None:
+                raise ValueError(f"Den Schlepper {name} gibt es nicht.")
+            if aktiv is not None:
+                con.execute("UPDATE logger SET aktiv = ? WHERE name = ?", (int(aktiv), name))
+            if pruefwert is not None:
+                con.execute("UPDATE logger SET pruefwert = ?, schluessel_seit = ? WHERE name = ?",
+                            (pruefwert, zeit if zeit is not None else time.time(), name))
 
     def liste_benutzer(self) -> list[dict]:
         with self.verbindung() as con:
