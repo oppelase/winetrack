@@ -1,0 +1,59 @@
+/* Verwaltung der Betriebe: dieselben Farben wie Wine-Track, ohne eigene Schriftdateien. */
+:root {
+  --bronze: #82644c; --bronze-dunkel: #6b513d; --tinte: #181b20; --text: #404246;
+  --creme-hell: #f7f5ed; --linie: rgba(24, 27, 32, .16); --rot: #9b2c2c; --gruen: #2f6b3a;
+  --serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: var(--sans); font-size: 15px; line-height: 1.6; color: var(--text);
+       background: #fff; }
+a { color: var(--bronze); text-underline-offset: 3px; }
+h1, h2 { font-family: var(--serif); font-weight: 400; color: var(--tinte); line-height: 1.15; }
+h1 { font-size: 1.9rem; margin: 0; }
+h2 { font-size: 1.6rem; margin: 2.2rem 0 .8rem; }
+small { color: #6b6d70; }
+code { background: var(--creme-hell); padding: .05rem .3rem; }
+.kopf { border-bottom: 1px solid var(--linie); }
+.kopf-innen, .inhalt { max-width: 1100px; margin: 0 auto; padding: 1rem 16px; }
+.kopf-innen { display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+              flex-wrap: wrap; }
+.kopf-innen small { display: block; letter-spacing: .12em; text-transform: uppercase;
+                    color: var(--bronze); font-size: .7rem; }
+.inhalt { padding-bottom: 3rem; }
+.schmal { max-width: 460px; }
+.meldung, .fehler, .hinweis-box { padding: .8rem 1rem; margin: 1rem 0;
+                                  border-left: 3px solid var(--bronze);
+                                  background: var(--creme-hell); }
+.meldung { border-color: var(--gruen); }
+.fehler { border-color: var(--rot); color: var(--rot); }
+label { display: block; margin: .7rem 0; font-size: .9rem; }
+input[type=text], input[type=password], input:not([type]), select {
+  display: block; width: 100%; max-width: 360px; padding: .5rem .6rem; font: inherit;
+  border: 1px solid var(--linie); border-radius: 0; background: #fff; }
+.zeile { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.zeile input { width: auto; }
+label.haken { display: flex; gap: .5rem; align-items: center; }
+button { font: inherit; font-size: .78rem; letter-spacing: .1em; text-transform: uppercase;
+         padding: .55rem 1rem; border: 1px solid var(--bronze); background: var(--bronze);
+         color: #fff; cursor: pointer; }
+button.leise { background: #fff; color: var(--tinte); border-color: var(--linie); }
+button.gefahr { background: var(--rot); border-color: var(--rot); }
+button:disabled { opacity: .5; cursor: default; }
+.wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; font-size: .72rem; letter-spacing: .1em; text-transform: uppercase;
+     color: var(--bronze); font-weight: 500; padding: .5rem; border-bottom: 1px solid var(--tinte); }
+td { padding: .6rem .5rem; border-bottom: 1px solid var(--linie); vertical-align: top; }
+td form { margin: 0 0 .4rem; }
+.gut { color: var(--gruen); }
+.schlecht { color: var(--rot); }
+.grau { color: #6b6d70; }
+details { margin-top: .3rem; }
+summary { cursor: pointer; font-size: .85rem; }
+.geheimnis { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 1.15rem;
+             letter-spacing: .05em; background: var(--creme-hell); padding: .6rem .8rem;
+             display: inline-block; word-break: break-all; }
+.formular { border: 1px solid var(--linie); padding: 1rem 1.2rem; max-width: 760px; }
+.spalten { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+           gap: 0 1.2rem; }

@@ -1,0 +1,73 @@
+{% extends "basis.html" %}
+{% block kopf %}<form method="post" action="/abmelden"><button class="leise">Abmelden</button></form>{% endblock %}
+{% block inhalt %}
+{% if laufend %}<p class="hinweis-box"><b>Läuft gerade:</b> {{ laufend.art }} {{ laufend.betrieb }}
+(seit {{ zeit_text(laufend.beginn) }}). Die Seite lädt sich von selbst neu.</p>{% endif %}
+
+<h2>Betriebe</h2>
+<div class="wrap"><table>
+  <tr><th>Betrieb</th><th>Zustand</th><th>Letzte Sicherung</th><th>Aktionen</th></tr>
+  {% for z in liste %}
+  <tr>
+    <td><b>{{ z.betrieb }}</b><br>{% if z.stillgelegt is none %}<a href="{{ z.adresse }}" target="_blank" rel="noopener">{{ z.adresse }}</a>{% else %}<small class="grau">{{ z.adresse }}</small>{% endif %}</td>
+    <td>{% if z.stillgelegt is not none %}<span class="grau">stillgelegt seit {{ z.stillgelegt_text }}</span>
+        {% elif z.laeuft %}<span class="gut">läuft</span>, Version {{ z.version }}
+          {% if z.auswertung_offen %}<br><small>{{ z.auswertung_offen }} Tage in der Auswertung</small>{% endif %}
+        {% else %}<span class="schlecht">antwortet nicht</span>{% endif %}</td>
+    <td>{% if z.sicherung_fehler %}<span class="schlecht">fehlgeschlagen: {{ z.sicherung_fehler }}</span><br>{% endif %}
+        {% if z.letzte_sicherung_datei %}<a href="/sicherung/{{ z.betrieb }}">{{ z.letzte_sicherung_datei }}</a>
+        {% else %}<span class="grau">keine</span>{% endif %}</td>
+    <td>
+      {% if z.stillgelegt is none %}
+      <form method="post" action="/betrieb"><input type="hidden" name="betrieb" value="{{ z.betrieb }}">
+        <button class="leise" name="aktion" value="stilllegen"{{ " disabled" if laufend }}>Stilllegen</button></form>
+      {% else %}
+      <form method="post" action="/betrieb"><input type="hidden" name="betrieb" value="{{ z.betrieb }}">
+        <button class="leise" name="aktion" value="einschalten"{{ " disabled" if laufend }}>Wieder einschalten</button></form>
+      <details><summary>Endgültig löschen …</summary>
+        <form method="post" action="/betrieb">
+          <input type="hidden" name="betrieb" value="{{ z.betrieb }}">
+          <p><small>Löscht Daten, Sicherungen und Adresse von <b>{{ z.betrieb }}</b>. Das lässt sich nicht
+          rückgängig machen. Vorher die letzte Sicherung herunterladen und dem Betrieb geben.</small></p>
+          <div class="zeile"><input name="bestaetigung" placeholder="Name zur Bestätigung" autocomplete="off" required
+            aria-label="Name des Betriebs zur Bestätigung">
+          <button class="gefahr" name="aktion" value="loeschen"{{ " disabled" if laufend }}>Endgültig löschen</button></div>
+        </form></details>
+      {% endif %}
+    </td>
+  </tr>
+  {% else %}<tr><td colspan="4">Noch kein Betrieb angelegt.</td></tr>{% endfor %}
+</table></div>
+<p><small>Stilllegen nimmt einen Betrieb vom Netz; Daten und Sicherungen bleiben, er lässt sich wieder
+einschalten. Logger stillgelegter Betriebe heben ihre Daten auf. Endgültig löschen geht nur bei stillgelegten
+Betrieben. Laut Vertrag zur Auftragsverarbeitung bekommt der Betrieb vorher seine Daten, und gelöscht wird
+spätestens drei Monate nach Vertragsende.</small></p>
+
+<h2>Neuen Betrieb anlegen</h2>
+<form method="post" action="/betrieb" class="formular">
+  <div class="spalten">
+    <label>Name (wird Teil der Adresse)
+      <input name="betrieb" pattern="[a-z]([a-z0-9\-]{0,28}[a-z0-9])?" maxlength="30" placeholder="z. B. weingut-mueller" autocomplete="off" required></label>
+    <label>Betriebsart <select name="betriebsart" required>
+      <option value="konventionell">konventionell</option><option value="bio">bio</option></select></label>
+    <label>Benutzername des Chefs <input name="chef" value="chef" maxlength="40" required></label>
+    <label>Start-Passwort des Chefs <input name="passwort" value="{{ vorschlag }}" minlength="{{ chef_min }}" autocomplete="off" required></label>
+  </div>
+  <label class="haken"><input type="checkbox" name="demo" value="ja"> Demodaten einspielen (drei Testschläge und ein Arbeitstag von gestern)</label>
+  <p><small>Adresse: <code>&lt;name&gt;.{{ domain }}</code>. Kleinbuchstaben, Ziffern und Bindestrich, am Anfang
+  ein Buchstabe. Das Start-Passwort ist ein Vorschlag; es dem Betrieb auf sicherem Weg geben, er ändert es nach der
+  ersten Anmeldung. Schlepper legt der Betrieb selbst unter „Schlepper“ an.</small></p>
+  <button name="aktion" value="anlegen"{{ " disabled" if laufend }}>Betrieb anlegen</button>
+</form>
+
+{% if erledigt %}
+<h2>Letzte Aufträge</h2>
+<div class="wrap"><table>
+  <tr><th>Zeit</th><th>Auftrag</th><th>Ergebnis</th></tr>
+  {% for a in erledigt %}
+  <tr><td>{{ zeit_text(a.beginn) }}</td><td>{{ a.art }} {{ a.betrieb }}</td>
+      <td class="{{ 'gut' if a.ok else 'schlecht' }}">{{ a.meldung }}</td></tr>
+  {% endfor %}
+</table></div>
+{% endif %}
+{% endblock %}

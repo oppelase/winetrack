@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if aktualisieren %}<meta http-equiv="refresh" content="5">{% endif %}
+<title>Wine-Track Verwaltung</title>
+<link rel="stylesheet" href="/stil.css">
+</head>
+<body>
+<header class="kopf"><div class="kopf-innen">
+  <div><h1>Wine-Track</h1><small>Verwaltung der Betriebe{% if domain %} · {{ domain }}{% endif %}</small></div>
+  {% block kopf %}{% endblock %}
+</div></header>
+<main class="inhalt">
+{% if meldung %}<p class="meldung">{{ meldung }}</p>{% endif %}
+{% if fehler %}<p class="fehler">{{ fehler }}</p>{% endif %}
+{% block inhalt %}{% endblock %}
+</main>
+</body>
+</html>

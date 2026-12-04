@@ -1,0 +1,22 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<div class="schmal" style="max-width:640px">
+<h2>Zugang einrichten</h2>
+<p>Angemeldet mit dem Einrichtungs-Passwort als <b>{{ name }}</b>. Bitte jetzt ein eigenes Passwort
+festlegen und die Authenticator-App einrichten (z. B. Google Authenticator, Microsoft Authenticator
+oder 2FAS).</p>
+<p><b>1.</b> In der App „Konto hinzufügen“ und „Schlüssel eingeben“ wählen, als Art „zeitbasiert“.
+Diesen Schlüssel eintragen:</p>
+<p class="geheimnis">{{ geheimnis }}</p>
+<p><small>Auf dem Handy geht es auch über diesen Link: <a href="{{ adresse }}">in der App öffnen</a>.
+Den Schlüssel niemandem zeigen und nirgends sonst speichern.</small></p>
+<form method="post" action="/einrichten">
+  <p><b>2.</b> Neues Passwort festlegen (mindestens {{ min }} Zeichen):</p>
+  <label>Neues Passwort <input type="password" name="passwort" minlength="{{ min }}" autocomplete="new-password" required></label>
+  <label>Wiederholen <input type="password" name="wiederholung" minlength="{{ min }}" autocomplete="new-password" required></label>
+  <p><b>3.</b> Den Code eingeben, den die App jetzt anzeigt:</p>
+  <label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required></label>
+  <button>Zugang einrichten</button>
+</form>
+</div>
+{% endblock %}

@@ -20,4 +20,6 @@ echo "Neuer Stand $neu, spiele ihn in alle Betriebe ein."
 cd mehrbetrieb
 ${WINETRACK_VERWALTEN:-python3 verwalten.py} aktualisieren
 echo "$neu" > .letztes-update
+# die Verwaltung im Browser mit dem neuen Stand neu starten, falls sie eingerichtet ist
+systemctl try-restart winetrack-verwaltung.service 2>/dev/null || true
 echo "Update fertig."

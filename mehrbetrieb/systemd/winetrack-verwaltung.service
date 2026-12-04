@@ -1,0 +1,18 @@
+# Verwaltung der Betriebe im Browser (README, "Verwaltung im Browser").
+# Pfad an den Ordner von Wine-Track anpassen. Läuft als root, weil sie Docker und Caddy
+# steuert; erreichbar nur auf 127.0.0.1, von außen über Caddy (oberflaeche.py freischalten).
+[Unit]
+Description=Wine-Track: Verwaltung der Betriebe (Oberfläche)
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/wine-track/mehrbetrieb
+ExecStart=/opt/wine-track/mehrbetrieb/.venv/bin/python oberflaeche.py
+Environment=WINETRACK_VERWALTUNG_PORT=18000
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

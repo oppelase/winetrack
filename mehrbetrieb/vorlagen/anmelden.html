@@ -1,0 +1,14 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<div class="schmal">
+<h2>Anmelden</h2>
+<form method="post" action="/anmelden">
+  <label>Name <input name="name" value="{{ name }}" autocomplete="username" required autofocus></label>
+  <label>Passwort <input type="password" name="passwort" autocomplete="current-password" required></label>
+  <label>Code aus der Authenticator-App <input name="code" inputmode="numeric" autocomplete="one-time-code"
+    pattern="[0-9 ]{6,7}" maxlength="7"></label>
+  <button>Anmelden</button>
+</form>
+<p><small>Beim ersten Mal mit dem Einrichtungs-Passwort anmelden und das Feld für den Code leer lassen.</small></p>
+</div>
+{% endblock %}

@@ -149,7 +149,8 @@ SCHLUESSEL = {"schlepper1": "geheimer-schluessel-0001", "schlepper2": "geheimer-
 @contextmanager
 def starte_server(daten: Path, betriebsart: str = "konventionell",
                   sicherung: Path | None = None, zugangs_token: str = ADMIN,
-                  bvl_quelle: str | None = None, avv=None, **parameter):
+                  bvl_quelle: str | None = None, avv=None,
+                  geraete: dict[str, str] | None = None, **parameter):
     """Startet den echten Server (uvicorn) auf einem freien Port."""
     import uvicorn
 
@@ -158,7 +159,8 @@ def starte_server(daten: Path, betriebsart: str = "konventionell",
     from winetrack_server.dienste import Einstellungen
 
     cfg = Einstellungen(
-        daten_verzeichnis=daten, geraete_schluessel=dict(SCHLUESSEL), admin_token=zugangs_token,
+        daten_verzeichnis=daten, admin_token=zugangs_token,
+        geraete_schluessel=dict(SCHLUESSEL if geraete is None else geraete),
         parameter=Parameter(**parameter), betriebsart=betriebsart,
         sicherung_verzeichnis=sicherung,
         # ohne Angabe ins Leere: Tests rufen nie das echte BVL-Verzeichnis ab

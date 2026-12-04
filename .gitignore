@@ -13,4 +13,7 @@ mehrbetrieb/.env
 mehrbetrieb/betriebe/
 mehrbetrieb/sicherung/
 mehrbetrieb/eingang/*.caddy
+mehrbetrieb/eingang/*.caddy.aus
+mehrbetrieb/verwaltung-zugang.json
+mehrbetrieb/.venv/
 mehrbetrieb/.letztes-update

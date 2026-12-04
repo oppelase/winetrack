@@ -415,13 +415,25 @@ def test_testbetrieb_mit_demodaten(ordner, server, capsys):
     assert len(einsaetze) >= 3
 
 
-def test_demodaten_brauchen_einen_schlepper(ordner, server):
-    v = Verwaltung(ordner, laeufer=Docker(server), warte=lambda s: None,
-                   demo=lambda: (b"", b""))
-    with pytest.raises(Fehler, match="mindestens einen Schlepper"):
-        v.anlegen("mustergut", [], "bio", "chef", demo=True)
-    # die Adresse wird nicht freigeschaltet; derselbe Befehl mit Schlepper setzt fort
-    assert not (ordner / "eingang" / "mustergut.caddy").exists()
+def test_demodaten_ohne_schlepper_legen_ihn_in_der_oberflaeche_an(ordner, tmp_path):
+    from mehrbetrieb.verwalten import demodaten
+
+    # ein neuer Betrieb ohne Logger in der .env, wie ihn die Verwaltung im Browser anlegt
+    with starte_server(tmp_path / "leer", geraete={}) as url:
+        v = Verwaltung(ordner, laeufer=Docker(url), warte=lambda s: None, demo=demodaten)
+        v.anlegen("mustergut", [], "bio", "chef", demo=True, passwort="start-passwort-1")
+        seite = requests.get(f"{url}/schlepper", headers={"X-Admin-Token": ADMIN}, timeout=10)
+        assert "schlepper1" in seite.text and "WINETRACK_GERAETE" not in seite.text
+        warte_auf_auswertung(url)
+        einsaetze = requests.get(f"{url}/api/v1/einsaetze", timeout=10,
+                                 headers={"X-Admin-Token": ADMIN}).json()
+        assert {e["device"] for e in einsaetze} == {"schlepper1"}
+        # das vorgegebene Passwort gilt
+        antwort = requests.post(f"{url}/anmelden", timeout=10, allow_redirects=False,
+                                data={"name": "chef", "passwort": "start-passwort-1"})
+        assert antwort.status_code == 303
+    assert lies_env((ordner / "betriebe" / "mustergut" / ".env").read_text()
+                    )["WINETRACK_GERAETE"] == ""
 
 
 # ------------------------------------------------- Auftragsverarbeitung
@@ -473,3 +485,101 @@ def test_bau_fehlgeschlagen_kein_betrieb_wird_angefasst(ordner, server):
     ergebnis, = v.aktualisieren()
     assert not ergebnis["ok"] and "Bau fehlgeschlagen" in ergebnis["fehler"]
     assert docker.kurz() == ["-t winetrack-server:neu ../server"]  # nichts gesichert, getaggt
+
+
+# ------------------------------------------------- Stilllegen und löschen
+
+def eingerichtet(ordner, name="mustergut"):
+    """Ein fertig eingerichteter Betrieb, ohne den Umweg über anlegen()."""
+    from mehrbetrieb.verwalten import schreibe_geheim
+
+    schreibe_geheim(ordner / "betriebe" / name / ".env", betriebs_env("bio", {}, "x" * 48))
+    (ordner / "betriebe" / name / "data").mkdir()
+    (ordner / "eingang").mkdir(exist_ok=True)
+    (ordner / "eingang" / f"{name}.caddy").write_text(caddy_eintrag(name, "wt.test.de"))
+    sicherung = ordner / "sicherung" / name
+    sicherung.mkdir(parents=True)
+    (sicherung / "winetrack_2026-12-01_023000.sqlite.gz").write_bytes(b"alt")
+    (sicherung / "winetrack_2026-12-02_023000.sqlite.gz").write_bytes(b"neu")
+
+
+def test_stilllegen_und_wieder_einschalten(ordner, server):
+    eingerichtet(ordner)
+    docker = Docker(server)
+    v = verwaltung(ordner, docker)
+    e = v.stilllegen("mustergut")
+    assert e["hinweis"] is None and e["sicherung"] == "winetrack_2026-12-02_023000.sqlite.gz"
+    # Adresse abgeschaltet, Caddy neu geladen, Container aus; die Daten bleiben
+    assert not (ordner / "eingang" / "mustergut.caddy").exists()
+    assert (ordner / "eingang" / "mustergut.caddy.aus").exists()
+    assert docker.kurz()[-2:] == [
+        "-f docker-compose.yml exec -T caddy caddy reload --config /etc/caddy/Caddyfile",
+        "-p winetrack-mustergut -f betrieb.yml"]
+    assert docker.befehle[-1][0][-1] == "down"
+    assert (ordner / "betriebe" / "mustergut" / "data").exists()
+    assert v.stillgelegt("mustergut") is not None
+    with pytest.raises(Fehler, match="schon stillgelegt"):
+        v.stilllegen("mustergut")
+
+    # stillgelegte Betriebe fragt die Liste nicht ab und das Update lässt sie aus
+    docker.befehle.clear()
+    zeile, = v.liste()
+    assert zeile["stillgelegt"] is not None and not zeile["laeuft"]
+    assert zeile["letzte_sicherung_datei"] == "winetrack_2026-12-02_023000.sqlite.gz"
+    assert v.aktualisieren() == [] and docker.befehle == []
+
+    e = v.einschalten("mustergut")
+    assert e["adresse"] == "https://mustergut.wine-track.test.de"
+    assert (ordner / "eingang" / "mustergut.caddy").exists()
+    assert not (ordner / "eingang" / "mustergut.caddy.aus").exists()
+    assert v.stillgelegt("mustergut") is None
+    with pytest.raises(Fehler, match="nicht stillgelegt"):
+        v.einschalten("mustergut")
+
+
+def test_stilllegen_auch_wenn_der_betrieb_nicht_mehr_antwortet(ordner):
+    eingerichtet(ordner)
+    e = verwaltung(ordner, Docker()).stilllegen("mustergut")
+    assert "Ohne letzte Sicherung" in e["hinweis"]
+    assert verwaltung(ordner, Docker()).stillgelegt("mustergut") is not None
+
+
+def test_loeschen_nur_stillgelegt_und_mit_namen(ordner, server):
+    eingerichtet(ordner)
+    eingerichtet(ordner, "mueller")
+    docker = Docker(server)
+    v = verwaltung(ordner, docker)
+    with pytest.raises(Fehler, match="Zuerst stilllegen"):
+        v.loeschen("mustergut", "mustergut")
+    v.stilllegen("mustergut")
+    for falsch in ("", "Mustergut", "mueller"):
+        with pytest.raises(Fehler, match="genau den Namen"):
+            v.loeschen("mustergut", falsch)
+    assert (ordner / "betriebe" / "mustergut" / "data").exists()
+
+    v.loeschen("mustergut", " mustergut ")
+    assert v.betriebe() == ["mueller"]
+    assert not (ordner / "betriebe" / "mustergut").exists()
+    assert not (ordner / "sicherung" / "mustergut").exists()
+    assert not (ordner / "eingang" / "mustergut.caddy.aus").exists()
+    assert ["docker", "image", "rm", "winetrack-server:mustergut"] in [b for b, _ in docker.befehle]
+    # der andere Betrieb bleibt, wie er ist
+    assert (ordner / "eingang" / "mueller.caddy").exists()
+    assert len(list((ordner / "sicherung" / "mueller").iterdir())) == 2
+
+
+def test_loeschen_ueber_die_befehlszeile_fragt_nach(ordner, server, monkeypatch):
+    eingerichtet(ordner)
+    v = verwaltung(ordner, Docker(server))
+    assert main(["stilllegen", "mustergut"], v) == 0
+    monkeypatch.setattr("builtins.input", lambda text: "falsch")
+    assert main(["loeschen", "mustergut"], v) == 1
+    assert v.betriebe() == ["mustergut"]
+    monkeypatch.setattr("builtins.input", lambda text: "mustergut")
+    assert main(["loeschen", "mustergut"], v) == 0
+    assert v.betriebe() == []
+
+
+def test_verwaltung_ist_kein_betriebsname():
+    with pytest.raises(Fehler):
+        pruefe_betrieb("verwaltung")

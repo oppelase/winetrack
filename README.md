@@ -240,9 +240,48 @@ alten Stand und wird am Ende genannt. `liste` und `aktualisieren` enden mit eine
 wenn ein Betrieb nicht antwortet oder seine Sicherung fehlschlägt, und eignen sich so für
 eine tägliche Prüfung per cron.
 
-**Einen Betrieb beenden** geht bewusst nicht per Befehl: `eingang/<name>.caddy` entfernen,
-Caddy neu laden, den Container stoppen. Daten und Sicherungen dem Betrieb übergeben und
-erst löschen, wenn geklärt ist, wer die Pflanzenschutz-Aufzeichnungen aufbewahrt.
+**Einen Betrieb beenden** geht in zwei Schritten:
+
+```bash
+python3 verwalten.py stilllegen mustergut    # letzte Sicherung, Adresse ab, Container aus
+python3 verwalten.py einschalten mustergut   # rückgängig
+python3 verwalten.py loeschen mustergut      # nur stillgelegt, fragt nach dem Namen
+```
+
+Stilllegen behält Daten, Sicherungen und Einstellungen; das automatische Update lässt
+stillgelegte Betriebe aus, ihre Logger heben die Daten auf. Endgültig löschen entfernt
+Daten, Sicherungen, Image und Adresse und lässt sich nicht rückgängig machen. Vorher die
+letzte Sicherung dem Betrieb geben: Er muss seine Pflanzenschutz-Aufzeichnungen aufbewahren.
+
+**Verwaltung im Browser.** Anlegen, stilllegen, wieder einschalten, löschen und die letzte
+Sicherung herunterladen geht auch im Browser. Am sichersten ist sie nur im eigenen
+Tailscale-Netz erreichbar (`freischalten --tailscale`, Adresse
+`https://<server>.<netz>.ts.net:8443`), aus dem Internet dann gar nicht. Alternativ unter
+`https://verwaltung.<Basisdomain>` (nur mit `WINETRACK_EINGANG=port`) oder über einen
+SSH-Tunnel auf Port 18000. Wer diese
+Seite bedienen kann, steuert Docker und damit den ganzen Server. Deshalb meldet man sich
+mit Passwort **und** einem Einmalcode aus einer Authenticator-App an, Fehlversuche werden
+gebremst, und in `mehrbetrieb/verwaltung-zugang.json` (nur für root lesbar) stehen nur
+Prüfwerte. Die Oberfläche läuft auf dem Server selbst, nicht im Container, und braucht
+dieselben Pakete wie der Server von Wine-Track:
+
+```bash
+cd /opt/wine-track/mehrbetrieb
+sudo apt install python3-venv                     # falls noch nicht vorhanden
+python3 -m venv .venv && .venv/bin/pip install -r ../server/requirements.txt
+.venv/bin/python oberflaeche.py zugang admin      # zeigt einmal das Einrichtungs-Passwort
+sudo tailscale up --hostname=winetrack-hetzner     # Server ins Tailscale-Netz (einmalig)
+.venv/bin/python oberflaeche.py freischalten --tailscale   # nur im Tailscale-Netz
+sudo cp systemd/winetrack-verwaltung.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now winetrack-verwaltung
+```
+
+Bei der ersten Anmeldung mit dem Einrichtungs-Passwort das Feld für den Code leer lassen.
+Die Oberfläche verlangt dann ein eigenes Passwort und zeigt den Schlüssel für die
+Authenticator-App. Geht das Handy verloren: `oberflaeche.py zugang admin` setzt den Zugang
+zurück, danach `systemctl restart winetrack-verwaltung`. Neue Betriebe legt die Oberfläche
+ohne Logger in der `.env` an; die Schlepper legt der Betrieb selbst unter "Schlepper" an.
+Der Name `verwaltung` ist für Betriebe gesperrt.
 
 Wer fremde Betriebe so betreibt, verarbeitet deren Daten im Auftrag (Arbeitszeiten von
 Mitarbeitern). Dafür braucht es einen Vertrag zur Auftragsverarbeitung mit jedem Betrieb.
