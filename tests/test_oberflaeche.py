@@ -54,6 +54,10 @@ class Ersatz:
         return {"adresse": f"https://{betrieb}.wt.test.de", "version": "0.5.1",
                 "passwort": passwort}
 
+    def passwort_setzen(self, betrieb, name, passwort) -> dict:
+        self.aufrufe.append(("passwort", betrieb, name, passwort))
+        return {"betrieb": betrieb, "name": name}
+
     def stillgelegt(self, betrieb):
         return self.aus.get(betrieb)
 
@@ -302,7 +306,10 @@ def test_zugang_anlegen_und_adresse_freischalten(tmp_path, capsys):
     v = Verwaltung(ordner, laeufer=lambda b, **k: befehle.append(b) or "")
     zugang = Zugangsdatei(ordner / "zugang.json")
     assert main(["zugang", "admin"], v, zugang) == 0
-    passwort = re.search(r"\n\n  (\S+)\n", capsys.readouterr().out).group(1)
+    ausgabe = capsys.readouterr().out
+    passwort = re.search(r"\n\n  (\S+)\n", ausgabe).group(1)
+    assert "noch nicht freigeschaltet" in ausgabe and "verwaltung.wt.test.de" not in ausgabe
+    befehle.clear()
     assert passwort not in zugang.pfad.read_text()
     assert passwort_stimmt(passwort, zugang.lies()["passwort"])
 
@@ -357,3 +364,55 @@ def test_herkunft_hinter_tailscale_serve(umgebung):
                      headers={**kopf, "Origin": "https://boese.example"},
                      data={"aktion": "einschalten", "betrieb": "mueller"})
     assert antwort.status_code == 403
+
+
+def test_passwort_eines_betriebs_zuruecksetzen(umgebung, caplog):
+    s = angemeldet(umgebung)
+    url = umgebung["url"]
+    for falsch in ({"konto": ""}, {"passwort": "kurz"}):
+        antwort = s.post(f"{url}/betrieb", allow_redirects=False, timeout=10, data={
+            "aktion": "passwort", "betrieb": "mustergut", "konto": "chef",
+            "passwort": "neues-passwort-1", **falsch})
+        assert "fehler=" in antwort.headers["location"]
+    with caplog.at_level("INFO", logger="winetrack.verwaltung"):
+        s.post(f"{url}/betrieb", timeout=10, data={
+            "aktion": "passwort", "betrieb": "mustergut", "konto": "Anna Mustergut",
+            "passwort": "neues-passwort-1"})
+        umgebung["auftraege"].warte()
+    assert umgebung["ersatz"].aufrufe == [("passwort", "mustergut", "Anna Mustergut",
+                                           "neues-passwort-1")]
+    seite = s.get(f"{url}/", timeout=10).text
+    assert "Neues Passwort für Anna Mustergut gesetzt" in seite
+    assert "neues-passwort-1" not in seite and "neues-passwort-1" not in caplog.text
+
+
+def test_abgelehnte_anmeldungen_stehen_mit_grund_im_protokoll(umgebung, caplog):
+    u = umgebung
+    geheimnis, zaehler = richte_ein(u)
+    code = einmalcode(geheimnis, zaehler)  # der Code vom Einrichten
+    with caplog.at_level("INFO", logger="winetrack.verwaltung"):
+        for daten in ({"name": "jemand", "passwort": "egal"},
+                      {"name": "admin", "passwort": "falsch"},
+                      {"name": "admin", "passwort": "ein-langes-passwort"},
+                      {"name": "admin", "passwort": "ein-langes-passwort", "code": code}):
+            antwort = requests.post(f"{u['url']}/anmelden", data=daten, timeout=10)
+            assert antwort.status_code == 401
+            assert "auf den nächsten Code der App warten" in antwort.text
+    for grund in ("unbekannter Name", "falsches Passwort", "Code fehlt", "Code schon benutzt"):
+        assert grund in caplog.text
+    # weder Passwörter noch Codes im Protokoll
+    assert "ein-langes-passwort" not in caplog.text and code not in caplog.text
+    hinweis = requests.get(f"{u['url']}/anmelden?eingerichtet=1", timeout=10).text
+    assert "gilt kein zweites Mal" in hinweis
+
+
+def test_zugang_nennt_die_adresse_im_tailscale_netz(tmp_path, capsys):
+    ordner = tmp_path / "mehrbetrieb"
+    ordner.mkdir()
+    (ordner / ".env").write_text("WINETRACK_BASISDOMAIN=wt.test.de\n")
+    status = ("https://winetrack-hetzner.netz.ts.net:8443 (tailnet only)\n"
+              "|-- / proxy http://127.0.0.1:18000\n")
+    v = Verwaltung(ordner, laeufer=lambda b, **k: status if "serve" in b else "")
+    assert main(["zugang", "admin"], v, Zugangsdatei(ordner / "z.json")) == 0
+    assert ("https://winetrack-hetzner.netz.ts.net:8443 (nur im Tailscale-Netz)"
+            in capsys.readouterr().out)

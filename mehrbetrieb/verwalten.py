@@ -9,6 +9,7 @@ Jeder Betrieb bekommt ein eigenes Wine-Track mit eigener Datenbank und eigener A
     python3 verwalten.py schlepper mustergut schlepper2
     python3 verwalten.py liste
     python3 verwalten.py aktualisieren            (vorher: git pull)
+    python3 verwalten.py passwort mustergut chef  (vergessenes Passwort neu setzen)
     python3 verwalten.py stilllegen mustergut     (offline, Daten bleiben)
     python3 verwalten.py einschalten mustergut
     python3 verwalten.py loeschen mustergut       (nur stillgelegte, mit Rückfrage)
@@ -550,6 +551,24 @@ class Verwaltung:
                 ergebnis.append({"betrieb": betrieb, "ok": False, "fehler": str(exc)})
         return ergebnis
 
+    def passwort_setzen(self, betrieb: str, name: str, passwort: str) -> dict:
+        """Setzt das Passwort eines Kontos im Betrieb neu, etwa wenn der Chef es vergessen hat.
+
+        Das Konto wird dabei überall abgemeldet. Das Passwort geht nur über die Eingabe in
+        den Container, nie über eine Befehlszeile.
+        """
+        self._vorhanden(betrieb)
+        if self.stillgelegt(betrieb) is not None:
+            raise Fehler(f"{betrieb} ist stillgelegt. Zuerst wieder einschalten.")
+        antwort = self._frage(betrieb, "/benutzer", "POST", {
+            "aktion": "passwort", "name": name, "passwort": passwort})
+        if antwort["status"] != 303:
+            grund = re.search(r'<p class="fehler">([^<]*)</p>', antwort["text"])
+            raise Fehler(f"Das Passwort für {name} ließ sich nicht setzen"
+                         + (f": {html.unescape(grund.group(1))}" if grund else
+                            f" (Antwort {antwort['status']})."))
+        return {"betrieb": betrieb, "name": name}
+
     # Stilllegen und löschen
 
     def stillgelegt(self, betrieb: str) -> float | None:
@@ -708,6 +727,9 @@ def main(argumente: list[str] | None = None, verwaltung: Verwaltung | None = Non
     befehle.add_parser("liste", help="alle Betriebe mit Zustand anzeigen")
     p = befehle.add_parser("aktualisieren", help="sichern und neuen Programmstand einspielen")
     p.add_argument("betrieb", nargs="?", help="nur dieser Betrieb (sonst alle)")
+    p = befehle.add_parser("passwort", help="Passwort eines Kontos im Betrieb neu setzen")
+    p.add_argument("betrieb")
+    p.add_argument("name", help="Benutzername, z. B. chef")
     for befehl, hilfe in (("stilllegen", "Betrieb vom Netz nehmen, Daten bleiben"),
                           ("einschalten", "stillgelegten Betrieb wieder starten"),
                           ("loeschen", "stillgelegten Betrieb endgültig löschen (mit Rückfrage)")):
@@ -722,6 +744,12 @@ def main(argumente: list[str] | None = None, verwaltung: Verwaltung | None = Non
             ergebnis = v.schlepper(a.betrieb, a.name)
             print(f"Schlepper {a.name} für {a.betrieb} angelegt.")
             _zeige_geraete(ergebnis)
+        elif a.befehl == "passwort":
+            import getpass
+            neu = getpass.getpass(f"Neues Passwort für {a.name} in {a.betrieb}: ")
+            v.passwort_setzen(a.betrieb, a.name, neu)
+            print(f"Neues Passwort für {a.name} in {a.betrieb} gesetzt. Das Konto ist überall "
+                  "abgemeldet.")
         elif a.befehl == "stilllegen":
             e = v.stilllegen(a.betrieb)
             print(f"{a.betrieb} ist stillgelegt. Letzte Sicherung: {e['sicherung'] or 'keine'} "

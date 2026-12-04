@@ -416,6 +416,21 @@ def test_chef_setzt_neues_passwort(konten, tmp_path):
     assert antwort.status_code == 400 and "Zugangs-Token" in antwort.text
 
 
+def test_neues_passwort_ueber_den_namen(konten):
+    """So setzt die Verwaltung der Betriebe ein vergessenes Chef-Passwort zurück."""
+    url = konten
+    alt = angemeldet(url, "Anna", CHEF_PW)
+    antwort = requests.post(f"{url}/benutzer", headers=TOKEN, timeout=10, allow_redirects=False,
+                            data={"aktion": "passwort", "name": "anna",
+                                  "passwort": "zurueckgesetzt-1"})
+    assert antwort.status_code == 303
+    assert alt.get(f"{url}/mittel", timeout=5).status_code == 401  # überall abgemeldet
+    angemeldet(url, "Anna", "zurueckgesetzt-1")
+    antwort = requests.post(f"{url}/benutzer", headers=TOKEN, timeout=10, data={
+        "aktion": "passwort", "name": "Niemand", "passwort": "zurueckgesetzt-1"})
+    assert antwort.status_code == 400 and "nicht gefunden" in antwort.text
+
+
 # ------------------------------------------------------------- Aussehen
 
 def test_aussehen_wird_ohne_anmeldung_und_ohne_fremde_server_geladen(konten):

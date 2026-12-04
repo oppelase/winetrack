@@ -170,6 +170,7 @@ cp .env.example .env          # WINETRACK_BASISDOMAIN und SICHERUNG_BASIS eintra
 python3 verwalten.py anlegen mustergut --betriebsart bio --schlepper schlepper1
 python3 verwalten.py schlepper mustergut schlepper2   # weiterer Logger (geht auch in der Oberfläche)
 python3 verwalten.py liste                            # Zustand aller Betriebe
+python3 verwalten.py passwort mustergut chef          # vergessenes Passwort neu setzen
 ```
 
 Bricht `anlegen` ab (kein Netz beim Bauen, Server startet nicht), denselben Befehl einfach
@@ -275,6 +276,12 @@ sudo tailscale up --hostname=winetrack-hetzner     # Server ins Tailscale-Netz (
 sudo cp systemd/winetrack-verwaltung.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now winetrack-verwaltung
 ```
+
+In der Verwaltung lässt sich bei jedem laufenden Betrieb auch das Passwort eines Kontos neu
+setzen ("Passwort zurücksetzen"), etwa wenn der Chef es vergessen hat; das Konto wird dabei
+überall abgemeldet. Anmeldungen (abgelehnte mit Grund) und alle Aufträge stehen im
+Protokoll des Dienstes: `journalctl -u winetrack-verwaltung`. Passwörter und Codes
+erscheinen dort nie.
 
 Bei der ersten Anmeldung mit dem Einrichtungs-Passwort das Feld für den Code leer lassen.
 Die Oberfläche verlangt dann ein eigenes Passwort und zeigt den Schlüssel für die

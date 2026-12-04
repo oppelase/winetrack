@@ -21,6 +21,16 @@
       {% if z.stillgelegt is none %}
       <form method="post" action="/betrieb"><input type="hidden" name="betrieb" value="{{ z.betrieb }}">
         <button class="leise" name="aktion" value="stilllegen"{{ " disabled" if laufend }}>Stilllegen</button></form>
+      <details><summary>Passwort zurücksetzen …</summary>
+        <form method="post" action="/betrieb">
+          <input type="hidden" name="betrieb" value="{{ z.betrieb }}">
+          <p><small>Setzt das Passwort eines Kontos von <b>{{ z.betrieb }}</b> neu, etwa wenn der Chef es
+          vergessen hat. Das Konto wird überall abgemeldet; das neue Passwort dem Betrieb auf sicherem Weg
+          geben, er ändert es danach unter „Mein Konto“.</small></p>
+          <label>Benutzername <input name="konto" value="chef" maxlength="40" autocomplete="off" required></label>
+          <label>Neues Passwort <input name="passwort" value="{{ vorschlag }}" minlength="{{ chef_min }}" autocomplete="off" required></label>
+          <button name="aktion" value="passwort"{{ " disabled" if laufend }}>Passwort setzen</button>
+        </form></details>
       {% else %}
       <form method="post" action="/betrieb"><input type="hidden" name="betrieb" value="{{ z.betrieb }}">
         <button class="leise" name="aktion" value="einschalten"{{ " disabled" if laufend }}>Wieder einschalten</button></form>

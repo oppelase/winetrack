@@ -27,6 +27,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -62,6 +63,9 @@ PASSWORT_MIN = 12
 FEHLVERSUCHE_JE_ABSENDER, FEHLVERSUCHE_GESAMT, SPERRE_S = 5, 20, 900
 CHEF_PASSWORT_MIN = 10  # wie im Server des Betriebs (konten.py)
 _CHEF_NAME = re.compile(r"[^\W_](?:[\w .-]{0,38}[^\W_])?")
+# Im Protokoll des Dienstes (journalctl -u winetrack-verwaltung): Anmeldungen mit Grund
+# einer Ablehnung und alle Aufträge. Nie Passwörter, Codes oder Schlüssel.
+protokoll = logging.getLogger("winetrack.verwaltung")
 VORLAGEN = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "vorlagen"))
 
 
@@ -217,6 +221,7 @@ class Auftraege:
         threading.Thread(target=self._fuehre_aus, args=(auftrag, arbeit), daemon=True).start()
 
     def _fuehre_aus(self, auftrag: Auftrag, arbeit: Callable[[], str]) -> None:
+        protokoll.info("Auftrag begonnen: %s %s", auftrag.art, auftrag.betrieb)
         try:
             auftrag.meldung, auftrag.ok = arbeit(), True
         except Fehler as exc:
@@ -225,6 +230,8 @@ class Auftraege:
             traceback.print_exc()
             auftrag.meldung, auftrag.ok = f"Unerwarteter Fehler: {exc}", False
         auftrag.ende = time.time()
+        protokoll.info("Auftrag %s: %s %s: %s", "fertig" if auftrag.ok else "fehlgeschlagen",
+                       auftrag.art, auftrag.betrieb, auftrag.meldung)
         with self._sperre:
             self.erledigt = [auftrag, *self.erledigt][:20]
             self.laufend = None
@@ -344,8 +351,9 @@ def erzeuge_app(verwaltung: Verwaltung, zugang: Zugangsdatei,
     async def anmelden(request: Request) -> Response:
         werte: dict = {"name": "", "meldung": None}
         if request.query_params.get("eingerichtet"):
-            werte["meldung"] = ("Der Zugang ist eingerichtet. Bitte mit dem neuen Passwort und "
-                                "dem Code aus der App anmelden.")
+            werte["meldung"] = ("Der Zugang ist eingerichtet. Bitte jetzt mit dem neuen Passwort "
+                                "anmelden. Warten Sie dafür, bis die App einen neuen Code "
+                                "zeigt: Der Code vom Einrichten gilt kein zweites Mal.")
         if request.method == "GET":
             return seite(request, "anmelden.html", werte)
         if fremde_herkunft(request):
@@ -354,33 +362,45 @@ def erzeuge_app(verwaltung: Verwaltung, zugang: Zugangsdatei,
         werte["name"] = f.get("name", "")
         wer = absender(request)
         if bremse.gesperrt(wer):
+            protokoll.warning("Anmeldung abgelehnt (%s): gesperrt nach Fehlversuchen", wer)
             werte["fehler"] = "Zu viele Fehlversuche. Bitte in einer Viertelstunde noch einmal."
             return seite(request, "anmelden.html", werte, 429)
 
-        def pruefe() -> Sitzung | None:
+        def pruefe() -> tuple[Sitzung | None, str]:
+            """Liefert die neue Sitzung oder den Grund der Ablehnung (nur fürs Protokoll)."""
             with sperre:
                 daten = zugang.lies()
                 if daten is None:
-                    return None
+                    return None, "kein Zugang eingerichtet"
                 name_ok = hmac.compare_digest(f.get("name", "").strip().encode(),
                                               daten["name"].encode())
                 pw_ok = passwort_stimmt(f.get("passwort", ""), daten["passwort"])
-                if not (name_ok and pw_ok):
-                    return None
+                if not name_ok:
+                    return None, "unbekannter Name"
+                if not pw_ok:
+                    return None, "falsches Passwort"
                 if daten.get("geheimnis") is None:  # noch einzurichten
-                    return Sitzung(uhr() + 1800, einrichtung=True)
-                zaehler = pruefe_einmalcode(daten["geheimnis"], f.get("code", ""), uhr(),
+                    return Sitzung(uhr() + 1800, einrichtung=True), "Einrichtungs-Passwort"
+                code = f.get("code", "")
+                zaehler = pruefe_einmalcode(daten["geheimnis"], code, uhr(),
                                             daten.get("zuletzt", -1))
                 if zaehler is None:
-                    return None
+                    if not code.strip():
+                        return None, "Code fehlt"
+                    if pruefe_einmalcode(daten["geheimnis"], code, uhr()) is not None:
+                        return None, "Code schon benutzt"
+                    return None, "Code falsch oder Uhr des Handys geht falsch"
                 zugang.schreibe({**daten, "zuletzt": zaehler})
-                return Sitzung(uhr() + SITZUNG_S)
+                return Sitzung(uhr() + SITZUNG_S), "Passwort und Code"
 
-        s = await run_in_threadpool(pruefe)
+        s, grund = await run_in_threadpool(pruefe)
         if s is None:
+            protokoll.warning("Anmeldung abgelehnt (%s): %s", wer, grund)
             bremse.melde_fehler(wer)
-            werte["fehler"] = "Name, Passwort oder Code stimmt nicht."
+            werte["fehler"] = ("Name, Passwort oder Code stimmt nicht. Ein Code gilt nur einmal; "
+                               "nach einem Fehlversuch auf den nächsten Code der App warten.")
             return seite(request, "anmelden.html", werte, 401)
+        protokoll.info("Angemeldet (%s) mit %s", wer, grund)
         ziel = "/einrichten" if s.einrichtung else "/"
         return melde_an(request, RedirectResponse(ziel, status_code=303), s)
 
@@ -407,6 +427,7 @@ def erzeuge_app(verwaltung: Verwaltung, zugang: Zugangsdatei,
         else:
             zaehler = pruefe_einmalcode(s.geheimnis_neu, f.get("code", ""), uhr())
             if zaehler is None:
+                protokoll.warning("Einrichten abgelehnt (%s): Code falsch", absender(request))
                 werte["fehler"] = ("Der Code stimmt nicht. Ist der Schlüssel richtig in der App "
                                    "eingetragen und geht die Uhr des Handys richtig?")
             else:
@@ -420,6 +441,8 @@ def erzeuge_app(verwaltung: Verwaltung, zugang: Zugangsdatei,
                                          "geheimnis": geheimnis, "zuletzt": zaehler})
 
                 await run_in_threadpool(speichere)
+                protokoll.info("Zugang eingerichtet (%s): neues Passwort und Authenticator-App",
+                               absender(request))
                 sitzungen.clear()  # alle melden sich mit dem neuen Zugang neu an
                 antwort = RedirectResponse("/anmelden?eingerichtet=1", status_code=303)
                 antwort.delete_cookie(KEKS, path="/")
@@ -487,6 +510,21 @@ def erzeuge_app(verwaltung: Verwaltung, zugang: Zugangsdatei,
 
                 auftraege.starte("Anlegen", name, anlegen)
                 info = f"{name} wird angelegt. Das dauert ein paar Minuten."
+            elif aktion == "passwort":
+                konto = " ".join(f.get("konto", "").split())
+                passwort = f.get("passwort", "")
+                if not _CHEF_NAME.fullmatch(konto):
+                    raise Fehler("Bitte den Benutzernamen des Kontos angeben.")
+                if not CHEF_PASSWORT_MIN <= len(passwort) <= 200:
+                    raise Fehler(f"Das neue Passwort braucht mindestens {CHEF_PASSWORT_MIN} "
+                                 "Zeichen.")
+
+                def passwort_setzen() -> str:
+                    verwaltung.passwort_setzen(name, konto, passwort)
+                    return (f"Neues Passwort für {konto} gesetzt. Das Konto ist überall "
+                            "abgemeldet.")
+                auftraege.starte("Passwort", name, passwort_setzen)
+                info = f"Das Passwort für {konto} in {name} wird neu gesetzt."
             elif aktion == "stilllegen":
                 def stilllegen() -> str:
                     e = verwaltung.stilllegen(name)
@@ -568,6 +606,25 @@ def verwaltung_caddy_eintrag(domain: str, port: int) -> str:
             "}\n")
 
 
+def adresse_der_verwaltung(v: Verwaltung, port: int) -> str:
+    """Wo die Verwaltung erreichbar ist: im Tailscale-Netz, bei Caddy oder noch nirgends."""
+    try:
+        status = v._laufe(["tailscale", "serve", "status"])
+    except (Fehler, OSError):
+        status = ""
+    if f"127.0.0.1:{port}" in status:
+        treffer = re.search(r"https://\S+", status)
+        if treffer:
+            return treffer.group(0) + " (nur im Tailscale-Netz)"
+    if (v.ordner / "eingang" / "verwaltung.caddy").exists():
+        try:
+            return f"https://verwaltung.{v.basisdomain()}"
+        except Fehler:
+            pass
+    return ("(noch nicht freigeschaltet: oberflaeche.py freischalten --tailscale, "
+            f"oder SSH-Tunnel auf Port {port})")
+
+
 def tailscale_freischalten(v: Verwaltung, port: int, https_port: int) -> str:
     """Macht die Verwaltung nur im Tailscale-Netz erreichbar, mit HTTPS von Tailscale.
 
@@ -609,10 +666,10 @@ def main(argumente: list[str] | None = None, verwaltung: Verwaltung | None = Non
                 raise Fehler("Der Name braucht 1 bis 40 Zeichen aus Buchstaben und Ziffern.")
             passwort = z.neu(a.name)
             print(f"Zugang {a.name} angelegt. Einrichtungs-Passwort (nur jetzt angezeigt):\n\n"
-                  f"  {passwort}\n\nDamit unter https://verwaltung.{v.basisdomain()} anmelden; "
-                  "danach ein eigenes Passwort\nsetzen und die Authenticator-App einrichten. "
-                  "Bestehende Anmeldungen enden\nmit dem nächsten Neustart des Dienstes "
-                  "(systemctl restart winetrack-verwaltung).")
+                  f"  {passwort}\n\nDamit anmelden unter {adresse_der_verwaltung(v, port)}\n"
+                  "Das Feld für den Code dabei leer lassen; danach ein eigenes Passwort setzen und "
+                  "die\nAuthenticator-App einrichten. Bestehende Anmeldungen enden mit dem "
+                  "nächsten Neustart\ndes Dienstes (systemctl restart winetrack-verwaltung).")
             return 0
         if a.befehl == "freischalten" and a.tailscale:
             adresse = tailscale_freischalten(v, port, a.https_port)
@@ -641,6 +698,7 @@ def main(argumente: list[str] | None = None, verwaltung: Verwaltung | None = Non
         return 1
     import uvicorn
 
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     uvicorn.run(erzeuge_app(v, z), host="127.0.0.1", port=port, log_level="warning",
                 proxy_headers=True, forwarded_allow_ips="127.0.0.1")
     return 0

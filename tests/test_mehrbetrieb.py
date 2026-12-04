@@ -583,3 +583,22 @@ def test_loeschen_ueber_die_befehlszeile_fragt_nach(ordner, server, monkeypatch)
 def test_verwaltung_ist_kein_betriebsname():
     with pytest.raises(Fehler):
         pruefe_betrieb("verwaltung")
+
+
+def test_passwort_eines_kontos_neu_setzen(ordner, server):
+    v = verwaltung(ordner, Docker(server))
+    v.anlegen("mustergut", [], "bio", "Anna", passwort="start-passwort-1")
+    docker = Docker(server)
+    v = verwaltung(ordner, docker)
+    v.passwort_setzen("mustergut", "anna", "neues-passwort-1")
+    assert not any("neues-passwort-1" in " ".join(b) for b, _ in docker.befehle)
+    antwort = requests.post(f"{server}/anmelden", timeout=10, allow_redirects=False,
+                            data={"name": "Anna", "passwort": "neues-passwort-1"})
+    assert antwort.status_code == 303
+    with pytest.raises(Fehler, match="nicht gefunden"):
+        v.passwort_setzen("mustergut", "Niemand", "neues-passwort-1")
+    with pytest.raises(Fehler, match="mindestens"):
+        v.passwort_setzen("mustergut", "Anna", "kurz")
+    (ordner / "betriebe" / "mustergut" / "stillgelegt").write_text("1\n")
+    with pytest.raises(Fehler, match="stillgelegt"):
+        v.passwort_setzen("mustergut", "Anna", "neues-passwort-2")

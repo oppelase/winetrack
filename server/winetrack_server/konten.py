@@ -268,7 +268,10 @@ def konten_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
                         raise KontoFehler("Das erste Konto muss die Rolle Chef haben.")
                     db.lege_benutzer_an(name, rolle, passwort_pruefwert(neu))
                     return f"Konto {name} angelegt."
-                eintrag = db.benutzer_nach_id(int(f["id"])) if f.get("id", "").isdigit() else None
+                if f.get("id", "").isdigit():
+                    eintrag = db.benutzer_nach_id(int(f["id"]))
+                else:  # für Skripte und die Verwaltung der Betriebe: Konto über den Namen
+                    eintrag = db.benutzer_nach_name(f["name"]) if f.get("name") else None
                 if eintrag is None:
                     raise KontoFehler("Das Konto wurde nicht gefunden.")
                 if aktion == "passwort":
