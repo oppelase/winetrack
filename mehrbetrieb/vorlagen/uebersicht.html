@@ -15,7 +15,7 @@
           {% if z.auswertung_offen %}<br><small>{{ z.auswertung_offen }} Tage in der Auswertung</small>{% endif %}
         {% else %}<span class="schlecht">antwortet nicht</span>{% endif %}</td>
     <td>{% if z.sicherung_fehler %}<span class="schlecht">fehlgeschlagen: {{ z.sicherung_fehler }}</span><br>{% endif %}
-        {% if z.letzte_sicherung_datei %}<a href="/sicherung/{{ z.betrieb }}">{{ z.letzte_sicherung_datei }}</a>
+        {% if z.letzte_sicherung_datei %}<a href="/sicherung/{{ z.betrieb }}" title="{{ z.letzte_sicherung_datei }}">{{ z.letzte_sicherung_datei | datum }}</a>
         {% else %}<span class="grau">keine</span>{% endif %}</td>
     <td>
       {% if z.stillgelegt is none %}

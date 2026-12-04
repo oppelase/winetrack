@@ -25,7 +25,7 @@ from .dienste import (
 )
 from .hintergrund import Hintergrund
 from .ps_dienst import NACHT_MAX_H
-from .zugang import VORLAGEN, Zugang, stunden
+from .zugang import VORLAGEN, Zugang, datum_de, stunden
 
 FARBEN = ("#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2")
 MAX_KARTENPUNKTE = 6000
@@ -241,7 +241,8 @@ def feld_routen(db: Datenbank, cfg: Einstellungen, hintergrund: Hintergrund,
             if bis:
                 date.fromisoformat(bis)
             await run_in_threadpool(db.setze_merker, FEST_BIS, bis or None)
-            text = (f"Bis {bis} festgeschrieben." if bis else "Festschreibung aufgehoben.")
+            text = (f"Bis {datum_de(bis)} festgeschrieben." if bis else
+                    "Festschreibung aufgehoben.")
         else:
             von, ende = f.get("von") or None, f.get("bis") or None
             for wert in (von, ende):

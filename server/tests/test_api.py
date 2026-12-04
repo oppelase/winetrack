@@ -460,3 +460,32 @@ def test_alte_einsaetze_mit_anfahrt_werden_beim_start_neu_berechnet(tmp_path):
     with sqlite3.connect(tmp_path / "winetrack.sqlite") as con:
         spalten = [z[1] for z in con.execute("PRAGMA table_info(einsaetze)")]
     assert "wege_s" not in spalten
+
+
+def test_datum_in_der_oberflaeche_deutsch():
+    from datetime import date, datetime
+
+    from winetrack_server.zugang import datum_de
+
+    assert datum_de("2026-12-03") == "03.12.2026"
+    assert datum_de("2026-12-03T20:31:00") == "03.12.2026 20:31"
+    assert datum_de("2026-12-03T20:31:05.123") == "03.12.2026 20:31"
+    assert datum_de(date(2026, 1, 5)) == "05.01.2026"
+    assert datum_de(datetime(2026, 1, 5, 7, 8)) == "05.01.2026 07:08"
+    assert datum_de(None) == "" and datum_de("") == ""
+    assert datum_de("von Anfang an") == "von Anfang an"
+
+
+def test_einsaetze_mit_deutschem_datum_csv_bleibt_iso(url):
+    lade_hoch(url, arbeitstag().jsonl())
+    importiere(url)
+    tag = einsaetze(url)[0]["tag"]
+    jahr, monat, t = tag.split("-")
+    seite = requests.get(f"{url}/", headers={**ADMIN_KOPF, "Accept": "text/html"}, timeout=10,
+                         params={"von": tag, "bis": tag}).text
+    assert f"<td>{t}.{monat}.{jahr}</td>" in seite and f"<td>{tag}</td>" not in seite
+    # Adressen und Formulare behalten das ISO-Format, ebenso CSV und JSON
+    assert f"tag={tag}" in seite
+    csv_text = requests.get(f"{url}/api/v1/einsaetze.csv", headers=ADMIN_KOPF, timeout=10,
+                            params={"von": tag, "bis": tag}).text
+    assert tag in csv_text

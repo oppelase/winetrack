@@ -438,7 +438,7 @@ def test_festgeschriebene_tage_werden_nicht_neu_berechnet(url):
     arbeitstag(url)
     assert post(url, "/auswertung", {"aktion": "festschreiben", "bis": "2025-11-30"}
                 ).status_code == 303
-    assert "Bis 2025-11-30 wird nichts mehr neu berechnet" in get(url, "/").text
+    assert "Bis 30.11.2025 wird nichts mehr neu berechnet" in get(url, "/").text
     post(url, "/beacons", {"adresse": THOMAS, "typ": "fahrer", "name": "Anna"})
     assert einsaetze(url)[0]["fahrer"] == "Thomas"
     antwort = requests.post(url + "/api/v1/auswertung/neu", auth=ANMELDUNG, timeout=20).json()
@@ -546,7 +546,7 @@ def test_nachgelieferte_daten_fuer_korrigierten_tag_werden_gemeldet(url):
     lade_hoch(url, nachtrag)
     assert einsaetze(url) == []  # die Korrektur bleibt
     seite = get(url, "/").text
-    assert "noch Daten eingegangen" in seite and "schlepper1 am 2025-11-12" in seite
+    assert "noch Daten eingegangen" in seite and "schlepper1 am 12.11.2025" in seite
     # Hinweis ausblenden: Korrektur bleibt, Meldung ist weg
     assert post(url, "/einsatz", {"device": "schlepper1", "datum": "2025-11-12",
                                   "aktion": "gesehen"}).status_code == 303

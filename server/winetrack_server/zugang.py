@@ -11,8 +11,10 @@ import base64
 import functools
 import hashlib
 import hmac
+import re
 import time
 from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -23,6 +25,30 @@ from starlette.templating import Jinja2Templates
 from .db import Datenbank
 
 VORLAGEN = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+_ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?)?")
+
+
+def datum_de(wert: object) -> str:
+    """Datum für die Anzeige wie in Deutschland üblich: 2026-12-03 wird 03.12.2026,
+    2026-12-03T20:31:00 wird 03.12.2026 20:31. Anderes bleibt, wie es ist.
+
+    Nur für die Anzeige: Adressen, Formularfelder, CSV und JSON behalten das ISO-Format.
+    """
+    if wert is None or wert == "":
+        return ""
+    if isinstance(wert, datetime):
+        return wert.strftime("%d.%m.%Y %H:%M")
+    if isinstance(wert, date):
+        return wert.strftime("%d.%m.%Y")
+    treffer = _ISO.fullmatch(str(wert).strip())
+    if treffer is None:
+        return str(wert)
+    jahr, monat, tag, stunde, minute = treffer.groups()
+    return f"{tag}.{monat}.{jahr}" + (f" {stunde}:{minute}" if stunde else "")
+
+
+VORLAGEN.env.filters["datum"] = datum_de
 
 CHEF, BUERO = "chef", "buero"
 ROLLEN = {CHEF: "Chef", BUERO: "Büro"}

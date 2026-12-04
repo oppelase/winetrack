@@ -246,7 +246,7 @@ def test_bbch_eintragen_und_loeschen(url):
     assert post(url, "/bbch", {"datum": "2025-05-01", "bbch": "15"}).status_code == 303
     assert post(url, "/bbch", {"datum": "2025-05-01", "bbch": "16"}).status_code == 303  # ersetzt
     seite = get(url, "/bbch").text
-    assert seite.count("<td>2025-05-01</td>") == 1 and "<td>16</td>" in seite
+    assert seite.count("<td>01.05.2025</td>") == 1 and "<td>16</td>" in seite
     (eintrag_id,) = re.findall(r'name="id" value="(\d+)"', seite)
     post(url, "/bbch", {"id": eintrag_id, "aktion": "loeschen"})
     assert "Noch keine Einträge" in get(url, "/bbch").text

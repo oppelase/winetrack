@@ -46,7 +46,7 @@
 </div>
 {% if st %}<footer>
   <div class="fuss-innen"><form method="post" action="/sicherung">
-    <small>Letzte Datensicherung: {{ st.letzte_sicherung.replace("T", " ") if st.letzte_sicherung else "keine" }}</small>
+    <small>Letzte Datensicherung: {{ st.letzte_sicherung | datum if st.letzte_sicherung else "keine" }}</small>
     {% if st.sicherung_aktiv %}<button>Jetzt sichern</button>{% endif %}
   </form></div>
 </footer>{% endif %}

@@ -36,6 +36,6 @@ leere Felder für Fahrer und Gerät werden aus den Beacons ergänzt. "{{ handarb
 <form method="post" action="/einsatz" onsubmit="return confirm('Alle Korrekturen dieses Tages verwerfen und neu berechnen?')">
   <input type="hidden" name="device" value="{{ f.device }}"><input type="hidden" name="datum" value="{{ f.datum }}">
   <button name="aktion" value="automatisch">Diesen Tag wieder automatisch auswerten</button>
-  <small>verwirft alle Korrekturen von Hand für {{ f.device }} am {{ f.datum }}.</small>
+  <small>verwirft alle Korrekturen von Hand für {{ f.device }} am {{ f.datum | datum }}.</small>
 </form>
 {% endblock %}

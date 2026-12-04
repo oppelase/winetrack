@@ -59,7 +59,7 @@ if (alle) alle.addEventListener("change", function () {
 <div class="wrap"><table>
   <tr><th>Datum</th><th>Schlag</th><th>Mittel</th><th>Anwender</th><th></th></tr>
   {% for a in entwuerfe %}
-  <tr><td>{{ a.datum }} {{ a._beginn }}</td><td>{{ a.schlag_kennung }} {{ a.schlag_name }}</td>
+  <tr><td>{{ a.datum | datum }} {{ a._beginn }}</td><td>{{ a.schlag_kennung }} {{ a.schlag_name }}</td>
       <td>{% for p in a.posten %}{{ p.name }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
       <td>{{ a.anwender }}</td>
       <td><a class="knopf" href="/pflanzenschutz/eintrag?id={{ a.id }}">Bearbeiten</a></td></tr>
@@ -74,7 +74,7 @@ if (alle) alle.addEventListener("change", function () {
   <tr><th>Datum</th><th>Zeit</th><th>Schlag</th><th class="zahl">Fläche (ha)</th><th>BBCH</th>
       <th>Mittel und Aufwand</th><th>Anwender</th><th>Status</th><th></th></tr>
   {% for a in bestaetigt %}
-  <tr class="status-{{ a.status }}"><td>{{ a.datum }}</td><td>{{ a._beginn }}–{{ a._ende }}</td>
+  <tr class="status-{{ a.status }}"><td>{{ a.datum | datum }}</td><td>{{ a._beginn }}–{{ a._ende }}</td>
       <td>{{ a.schlag_kennung }} {{ a.schlag_name }}</td><td class="zahl">{{ "%.2f"|format(a.flaeche_ha) }}</td>
       <td>{{ a.bbch if a.bbch is not none else "" }}</td>
       <td>{% for p in a.posten %}{{ p.name }} {{ "%g"|format(p.aufwand_je_ha) }} {{ p.einheit }}/ha

@@ -455,7 +455,7 @@ def test_ausfall_des_bvl_laesst_den_katalog_stehen(url_und_bvl):
     assert info(antwort).startswith("Nicht geladen: Das BVL-Verzeichnis ist nicht erreichbar")
     seite = requests.get(f"{url}/mittel", params={"suche": "Folpan"}, headers=KOPF,
                          timeout=10).text
-    assert "Folpan 80 WDG" in seite and "Stand des Verzeichnisses: 2026-11-04" in seite
+    assert "Folpan 80 WDG" in seite and "Stand des Verzeichnisses: 04.11.2026" in seite
 
 
 def test_laden_braucht_anmeldung_und_eigene_herkunft(url_und_bvl):

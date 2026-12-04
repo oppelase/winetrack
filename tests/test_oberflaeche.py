@@ -199,6 +199,7 @@ def test_einrichten_und_anmelden_mit_einmalcode(umgebung):
     assert "httponly" in keks and "samesite=strict" in keks
     seite = s.get(f"{u['url']}/", timeout=10)
     assert "mustergut" in seite.text and "mueller" in seite.text
+    assert "03.12.2026 02:30" in seite.text  # Zeitpunkt der Sicherung, deutsch
     assert seite.headers["cache-control"] == "no-store"
     assert "frame-ancestors 'none'" in seite.headers["content-security-policy"]
     # derselbe Code ein zweites Mal: abgelehnt

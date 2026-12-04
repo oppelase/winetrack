@@ -20,7 +20,7 @@ am selben Tag des Vorjahres. Wichtige Stadien im Weinbau: 09 Knospenaufbruch, 15
 <div class="wrap"><table>
   <tr><th>Datum</th><th>Schlag</th><th>BBCH</th><th></th></tr>
   {% for e in liste %}
-  <tr><td>{{ e.datum }}</td><td>{{ (e.kennung ~ " " ~ e.name) if e.schlag_id else "alle Schläge" }}</td><td>{{ e.bbch }}</td>
+  <tr><td>{{ e.datum | datum }}</td><td>{{ (e.kennung ~ " " ~ e.name) if e.schlag_id else "alle Schläge" }}</td><td>{{ e.bbch }}</td>
       <td><form method="post" action="/bbch" style="margin:0"><input type="hidden" name="id" value="{{ e.id }}">
           <button name="aktion" value="loeschen">Löschen</button></form></td></tr>
   {% else %}<tr><td colspan="4">Noch keine Einträge.</td></tr>{% endfor %}

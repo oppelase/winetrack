@@ -11,7 +11,7 @@
 {% if suche and not treffer_bvl %}<p class="hinweis-box">Im Verzeichnis gibt es kein zugelassenes Mittel mit Anwendung in der Weinrebe, das „{{ suche }}“ enthält.</p>{% endif %}
 {% for e in treffer_bvl %}
 {% set sichtbar = e.anwendungen if alle else e.anwendungen|rejectattr("ausgeblendet")|list %}
-<h3>{{ e.name }} <small>{{ e.kennr }}{% if e.formulierung_text %} · {{ e.formulierung_text }}{% endif %} · zugelassen bis {{ e.zulassung_bis or "?" }}{% if e.wirkstoffe %} · {{ e.wirkstoffe|join(", ") }}{% endif %}{% if e.kupfer_g_je_einheit %} · Reinkupfer {{ ("%g"|format(e.kupfer_g_je_einheit))|replace(".", ",") }} g/{{ e.kupfer_einheit }} (berechnet){% endif %}</small></h3>
+<h3>{{ e.name }} <small>{{ e.kennr }}{% if e.formulierung_text %} · {{ e.formulierung_text }}{% endif %} · zugelassen bis {{ e.zulassung_bis | datum or "?" }}{% if e.wirkstoffe %} · {{ e.wirkstoffe|join(", ") }}{% endif %}{% if e.kupfer_g_je_einheit %} · Reinkupfer {{ ("%g"|format(e.kupfer_g_je_einheit))|replace(".", ",") }} g/{{ e.kupfer_einheit }} (berechnet){% endif %}</small></h3>
 {% if e.vertriebsname_von %}<p><small>Weiterer Handelsname von <b>{{ e.vertriebsname_von }}</b>: dasselbe Mittel, nur anderer Name auf dem Etikett.
 In die Aufzeichnung gehört die Zulassungsnummer des Kanisters, also {{ e.kennr }}.</small></p>
 {% elif e.gleiches_mittel %}<p><small>Dasselbe Mittel gibt es auch als {{ e.gleiches_mittel|join(", ") }}.</small></p>{% endif %}
@@ -32,7 +32,7 @@ In die Aufzeichnung gehört die Zulassungsnummer des Kanisters, also {{ e.kennr 
 {% if verborgen %}<p><small>{{ verborgen }} {{ "weitere Anwendung" if verborgen == 1 else "weitere Anwendungen" }} nur für Tafeltrauben,
 Rebschulen, Muttergärten oder Gewächshaus: <a href="/mittel?{% if m.id %}id={{ m.id }}&amp;{% endif %}suche={{ suche|urlencode }}&amp;alle=1">anzeigen</a></small></p>{% endif %}
 {% endfor %}
-<p><small>Stand des Verzeichnisses: {{ bvl_stand or "unbekannt" }}, {{ bvl_anzahl }} zugelassene Mittel mit Anwendung in der Weinrebe.</small></p>
+<p><small>Stand des Verzeichnisses: {{ bvl_stand | datum or "unbekannt" }}, {{ bvl_anzahl }} zugelassene Mittel mit Anwendung in der Weinrebe.</small></p>
 {% else %}
 <p class="hinweis-box">Das Pflanzenschutzmittel-Verzeichnis des BVL ist noch nicht geladen.</p>
 {% endif %}
@@ -91,7 +91,7 @@ Mittel, die nicht mehr verwendet werden, auf inaktiv setzen statt löschen, dami
       <td>{{ x.max_anwendungen if x.max_anwendungen is not none else "" }}</td>
       <td>{{ "%g"|format(x.kupfer_g_je_einheit) if x.kupfer_g_je_einheit else "" }}</td>
       <td>{{ "ja" if x.bio else "nein" }}</td>
-      <td>{{ x.zulassung_bis or "" }}{% if hinweise[x.id] %}<br><span class="warn">{{ hinweise[x.id] }}</span>{% endif %}</td>
+      <td>{{ x.zulassung_bis | datum }}{% if hinweise[x.id] %}<br><span class="warn">{{ hinweise[x.id] }}</span>{% endif %}</td>
       <td><a href="/mittel?id={{ x.id }}">Bearbeiten</a>{% if bvl_anzahl and x.zulassungsnr %}<br><a href="/mittel?id={{ x.id }}&amp;suche={{ x.zulassungsnr|urlencode }}">BVL-Werte</a>{% endif %}</td></tr>
   {% else %}<tr><td colspan="10">Noch keine Mittel eingetragen.</td></tr>{% endfor %}
 </table></div>

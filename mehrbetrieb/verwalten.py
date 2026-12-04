@@ -219,6 +219,19 @@ def demodaten() -> tuple[bytes, bytes]:
             (wurzel / "demo" / "fahrt.jsonl").read_bytes())
 
 
+_ZEITPUNKT = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:[T _](\d{2}):?(\d{2}))?")
+
+
+def datum_de(wert: str | None) -> str:
+    """Zeitpunkt wie in Deutschland üblich: aus 2026-12-03T20:31:00 oder dem Dateinamen
+    winetrack_2026-12-03_203100.sqlite.gz wird 03.12.2026 20:31."""
+    treffer = _ZEITPUNKT.search(wert or "")
+    if treffer is None:
+        return wert or ""
+    jahr, monat, tag, stunde, minute = treffer.groups()
+    return f"{tag}.{monat}.{jahr}" + (f" {stunde}:{minute}" if stunde else "")
+
+
 def schreibe_geheim(pfad: Path, text: str) -> None:
     """Legt die Datei so an, dass nur der Besitzer sie lesen kann."""
     pfad.parent.mkdir(parents=True, exist_ok=True)
@@ -752,7 +765,8 @@ def main(argumente: list[str] | None = None, verwaltung: Verwaltung | None = Non
                   "abgemeldet.")
         elif a.befehl == "stilllegen":
             e = v.stilllegen(a.betrieb)
-            print(f"{a.betrieb} ist stillgelegt. Letzte Sicherung: {e['sicherung'] or 'keine'} "
+            print(f"{a.betrieb} ist stillgelegt. Letzte Sicherung: "
+                  f"{datum_de(e['sicherung']) or 'keine'} "
                   f"(in {v.sicherung_ordner(a.betrieb)}).")
             if e["hinweis"]:
                 print(e["hinweis"])
@@ -770,7 +784,7 @@ def main(argumente: list[str] | None = None, verwaltung: Verwaltung | None = Non
                     print(f"{z['betrieb']:<30} stillgelegt")
                     continue
                 zustand = (f"läuft, Version {z.get('version', '?')}, letzte Sicherung "
-                           f"{z.get('letzte_sicherung') or 'keine'}"
+                           f"{datum_de(z.get('letzte_sicherung')) or 'keine'}"
                            + (f", SICHERUNG FEHLGESCHLAGEN ({z['sicherung_fehler']})"
                               if z.get("sicherung_fehler") else "")
                            if z["laeuft"] else "ANTWORTET NICHT")

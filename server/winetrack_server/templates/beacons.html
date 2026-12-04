@@ -22,7 +22,7 @@ Wechselt ein Beacon den Besitzer (neuer Mitarbeiter, anderes Gerät), dieselbe A
   <tr><th>Art</th><th>Name</th><th>Arbeitsgang</th><th>Adresse</th><th>gültig ab</th><th></th></tr>
   {% for b in liste %}
   <tr><td>{{ "Fahrer" if b.typ == "fahrer" else "Gerät" }}</td><td>{{ b.name }}</td><td>{{ b.arbeitsgang }}</td>
-      <td><code>{{ b.adresse }}</code></td><td>{{ b.gueltig_ab or "von Anfang an" }}</td>
+      <td><code>{{ b.adresse }}</code></td><td>{{ b.gueltig_ab | datum or "von Anfang an" }}</td>
       <td>{% if ich.chef %}<form method="post" action="/beacons" style="margin:0"><input type="hidden" name="adresse" value="{{ b.adresse }}">
           <input type="hidden" name="gueltig_ab" value="{{ b.gueltig_ab }}">
           <button name="aktion" value="loeschen">Löschen</button></form>{% endif %}</td></tr>

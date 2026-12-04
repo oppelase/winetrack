@@ -51,9 +51,9 @@ from starlette.routing import Route
 from starlette.templating import Jinja2Templates
 
 if __package__:
-    from .verwalten import ORDNER, Fehler, Verwaltung, pruefe_betrieb, schreibe_geheim
+    from .verwalten import ORDNER, Fehler, Verwaltung, datum_de, pruefe_betrieb, schreibe_geheim
 else:  # als Programm gestartet
-    from verwalten import ORDNER, Fehler, Verwaltung, pruefe_betrieb, schreibe_geheim
+    from verwalten import ORDNER, Fehler, Verwaltung, datum_de, pruefe_betrieb, schreibe_geheim
 
 ZUGANG_DATEI = ORDNER / "verwaltung-zugang.json"
 STANDARD_PORT = 18000
@@ -67,6 +67,7 @@ _CHEF_NAME = re.compile(r"[^\W_](?:[\w .-]{0,38}[^\W_])?")
 # einer Ablehnung und alle Aufträge. Nie Passwörter, Codes oder Schlüssel.
 protokoll = logging.getLogger("winetrack.verwaltung")
 VORLAGEN = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "vorlagen"))
+VORLAGEN.env.filters["datum"] = datum_de
 
 
 # ------------------------------------------------------- Passwort und Einmalcode
@@ -529,7 +530,7 @@ def erzeuge_app(verwaltung: Verwaltung, zugang: Zugangsdatei,
                 def stilllegen() -> str:
                     e = verwaltung.stilllegen(name)
                     return (f"{name} ist stillgelegt. Letzte Sicherung: "
-                            f"{e['sicherung'] or 'keine'}." + (f" {e['hinweis']}"
+                            f"{datum_de(e['sicherung']) or 'keine'}." + (f" {e['hinweis']}"
                                                               if e["hinweis"] else ""))
                 auftraege.starte("Stilllegen", name, stilllegen)
                 info = f"{name} wird stillgelegt."

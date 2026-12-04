@@ -602,3 +602,12 @@ def test_passwort_eines_kontos_neu_setzen(ordner, server):
     (ordner / "betriebe" / "mustergut" / "stillgelegt").write_text("1\n")
     with pytest.raises(Fehler, match="stillgelegt"):
         v.passwort_setzen("mustergut", "Anna", "neues-passwort-2")
+
+
+def test_datum_in_der_verwaltung_deutsch():
+    from mehrbetrieb.verwalten import datum_de
+
+    assert datum_de("winetrack_2026-12-04_171026.sqlite.gz") == "04.12.2026 17:10"
+    assert datum_de("2026-12-03T20:31:00") == "03.12.2026 20:31"
+    assert datum_de("2026-12-03") == "03.12.2026"
+    assert datum_de(None) == "" and datum_de("keine") == "keine"

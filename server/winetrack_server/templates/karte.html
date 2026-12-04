@@ -8,7 +8,7 @@
   <a href="/karte?device={{ device|urlencode }}&amp;tag={{ danach }}">Tag danach ▶</a>
 </form>
 {% if k.leer %}
-<p>Für {{ device or "diesen Schlepper" }} gibt es am {{ tag }} keine Aufzeichnung.</p>
+<p>Für {{ device or "diesen Schlepper" }} gibt es am {{ tag | datum }} keine Aufzeichnung.</p>
 {% else %}
 <p><small>{{ k.punkte }} Positionen von {{ k.beginn }} bis {{ k.schluss }} Uhr{% if k.ohne_rtk > 0.01 %},
 davon {{ "%.0f"|format(k.ohne_rtk * 100) }} % ohne RTK{% endif %}. Farbig: Einsätze, grau: Fahrten.

@@ -14,7 +14,7 @@
   {% for n in neue_daten %}
   <form method="post" action="/einsatz" style="margin:.2rem 0">
     <input type="hidden" name="device" value="{{ n.device }}"><input type="hidden" name="datum" value="{{ n.tag }}">
-    {{ n.device }} am {{ n.tag }}:
+    {{ n.device }} am {{ n.tag | datum }}:
     <a href="/karte?device={{ n.device|urlencode }}&amp;tag={{ n.tag }}">Karte ansehen</a>
     <button name="aktion" value="automatisch" onclick="return confirm('Alle Korrekturen dieses Tages verwerfen und mit den neuen Daten neu berechnen?')">Tag neu auswerten (Korrekturen verwerfen)</button>
     <button name="aktion" value="gesehen">Korrektur behalten, Hinweis ausblenden</button>
@@ -54,7 +54,7 @@ in der Einsatzliste zusätzlich unter "davon Stand".</small></p>
       <th class="zahl">Arbeit</th><th class="zahl">davon Stand</th><th class="zahl">Pause</th>
       <th>Fahrer</th><th>Arbeitsgang</th><th>Gerät</th><th>Hinweise</th><th></th></tr>
   {% for e in einsaetze %}
-  <tr><td>{{ e.tag }}</td><td>{{ e.device }}</td>
+  <tr><td>{{ e.tag | datum }}</td><td>{{ e.device }}</td>
       <td>{{ e.schlag_kennung }}{% if e.schlag_name != e.schlag_kennung %} {{ e.schlag_name }}{% endif %}</td>
       <td>{{ e.start_text }}</td><td>{{ e.ende_text }}</td>
       <td class="zahl">{{ stunden(e.arbeit_s) }}</td><td class="zahl">{{ stunden(e.stand_s) }}</td>
@@ -81,7 +81,7 @@ Hinweise: <b>ohne_geraet</b> = kein Geräte-Beacon erkannt (Batterie prüfen), <
 <form method="post" action="/auswertung">
   <label>Festschreiben bis <input type="date" name="bis" value="{{ fest_bis }}"></label>
   <button name="aktion" value="festschreiben">Speichern</button>
-  <small>{% if fest_bis %}Bis {{ fest_bis }} wird nichts mehr neu berechnet.{% else %}Noch nichts festgeschrieben.{% endif %}
+  <small>{% if fest_bis %}Bis {{ fest_bis | datum }} wird nichts mehr neu berechnet.{% else %}Noch nichts festgeschrieben.{% endif %}
   Abgerechnete Monate festschreiben, damit spätere Änderungen an Flächen, Beacons oder Einstellungen sie nicht verändern.
   Leeres Datum hebt die Festschreibung auf.</small>
 </form>
@@ -95,7 +95,7 @@ Hinweise: <b>ohne_geraet</b> = kein Geräte-Beacon erkannt (Batterie prüfen), <
   <tr><th>Datum</th><th>Schlepper</th><th class="zahl">Fahrten</th><th class="zahl">Fahrzeit</th>
       <th class="zahl">Strecke (km)</th><th>Fahrer</th></tr>
   {% for s in fahrt_summen %}
-  <tr><td>{{ s.tag }}</td><td>{{ s.device }}</td><td class="zahl">{{ s.anzahl }}</td>
+  <tr><td>{{ s.tag | datum }}</td><td>{{ s.device }}</td><td class="zahl">{{ s.anzahl }}</td>
       <td class="zahl">{{ stunden(s.fahrzeit_s) }}</td><td class="zahl">{{ "%.1f"|format(s.strecke_m / 1000) }}</td>
       <td>{{ s.fahrer|sort|join(", ") }}</td></tr>
   {% else %}<tr><td colspan="6">Keine Fahrten im Zeitraum.</td></tr>{% endfor %}
