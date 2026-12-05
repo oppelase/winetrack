@@ -52,6 +52,8 @@ _GESPERRT = {"www", "mail", "admin", "api", "eingang", "verwaltung"}
 _EINGAENGE = ("eigen", "docker", "port")
 _NETZ = "winetrack-eingang"
 _ERSTER_PORT = 18080
+_STATUS_FELDER = ("auswertung_offen", "sicherung_aktiv", "letzte_sicherung", "sicherung_fehler",
+                  "sicherung_veraltet")
 _STILLGELEGT = "stillgelegt"  # Merker im Ordner des Betriebs, enthält den Zeitpunkt
 _AUS = ".caddy.aus"           # abgeschaltete Adresse; Caddy liest nur *.caddy
 _LOGGER_SCHLUESSEL = re.compile(r"api_schluessel = \S*?([0-9a-f]{48})")
@@ -349,7 +351,9 @@ class Verwaltung:
 
     def _baue_image(self) -> None:
         """Baut das Image einmal für alle Betriebe (der Bau braucht den meisten Speicher)."""
-        self._laufe(["docker", "build", "-t", "winetrack-server:neu", "../server"])
+        # --pull: das Basis-Image frisch holen, damit Sicherheitsupdates von Debian und
+        # Python mitkommen
+        self._laufe(["docker", "build", "--pull", "-t", "winetrack-server:neu", "../server"])
 
     def _uebernimm_image(self, betrieb: str) -> None:
         """Jeder Betrieb behält sein eigenes Image: Ein Update ändert nicht, womit ein
@@ -527,7 +531,11 @@ class Verwaltung:
             try:
                 antwort = self._frage(betrieb, "/api/v1/status")
                 zeile["version"] = json.loads(self._frage(betrieb, "/health")["text"])["version"]
-                zeile.update(json.loads(antwort["text"]), laeuft=antwort["status"] == 200)
+                # nur die erwarteten Angaben übernehmen: Name und Adresse bestimmt die
+                # Verwaltung, nicht die Antwort des Betriebs
+                status = json.loads(antwort["text"])
+                zeile.update({k: status[k] for k in _STATUS_FELDER if k in status},
+                             laeuft=antwort["status"] == 200)
             except (Fehler, ValueError, KeyError, IndexError):
                 pass
             zeilen.append(zeile)
@@ -603,8 +611,11 @@ class Verwaltung:
         ordner = self.sicherung_ordner(betrieb)
         if not ordner.is_dir():
             return []
+        # keine Verknüpfungen: Der Ordner ist im Container des Betriebs beschreibbar, und die
+        # Verwaltung liefert die Datei als root aus
         return sorted((p for p in ordner.iterdir()
-                       if p.is_file() and p.name.startswith("winetrack_")),
+                       if p.name.startswith("winetrack_") and not p.is_symlink()
+                       and p.is_file()),
                       key=lambda p: p.name, reverse=True)
 
     def stilllegen(self, betrieb: str) -> dict:

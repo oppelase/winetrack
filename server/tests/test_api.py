@@ -489,3 +489,13 @@ def test_einsaetze_mit_deutschem_datum_csv_bleibt_iso(url):
     csv_text = requests.get(f"{url}/api/v1/einsaetze.csv", headers=ADMIN_KOPF, timeout=10,
                             params={"von": tag, "bis": tag}).text
     assert tag in csv_text
+
+
+def test_csv_fuehrt_keine_formeln_aus():
+    from winetrack_server.app import _sicher
+    from winetrack_server.buero import _sicher as _sicher_bilanz
+
+    for f in (_sicher, _sicher_bilanz):
+        for gefaehrlich in ("=1+1", "+1", "-1", "@SUMME(A1)", "\t=1+1", "\r=1+1"):
+            assert f(gefaehrlich).startswith("'"), gefaehrlich
+        assert f("Am Berg") == "Am Berg"

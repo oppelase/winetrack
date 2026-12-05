@@ -229,3 +229,30 @@ def test_gleichzeitige_uploads_senden_keine_datei_doppelt(tmp_path, server):
 def test_beacon_liste_nicht_abrufbar(tmp_path, server):
     assert Uploader(tmp_path, server.url, "s", "k").hole_beacons() is None       # kein GET
     assert Uploader(tmp_path, "http://127.0.0.1:1", "s", "k", timeout_s=1).hole_beacons() is None
+
+
+def test_weiterleitung_bekommt_den_schluessel_nicht(tmp_path, server):
+    """Leitet die Adresse weiter, geht der Schlüssel nicht an das neue Ziel mit."""
+    class Umleiter(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.do_POST()
+
+        def do_POST(self):
+            self.send_response(307)
+            self.send_header("Location", server.url + self.path)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    umleiter = HTTPServer(("127.0.0.1", 0), Umleiter)
+    threading.Thread(target=umleiter.serve_forever, daemon=True).start()
+    try:
+        lege_an(tmp_path, 1)
+        u = Uploader(tmp_path, f"http://127.0.0.1:{umleiter.server_port}", "s", "schluessel")
+        assert u.lade_alle() == (0, 1)  # gilt als Fehler, die Datei bleibt für später
+        assert u.hole_beacons() is None
+        assert server.anfragen == []
+        assert len(list((tmp_path / "fertig").glob("*.jsonl"))) == 1
+    finally:
+        umleiter.shutdown()

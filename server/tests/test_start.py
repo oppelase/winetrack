@@ -26,3 +26,18 @@ def test_loeschfrist_fuer_rohdaten_aus_umgebung(tmp_path):
     for falsch in ("7", "viele"):
         with pytest.raises(SystemExit):
             einstellungen_aus_umgebung({**basis, "WINETRACK_ROHDATEN_TAGE": falsch})
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="nur als root sinnvoll")
+def test_verknuepfungen_im_datenordner_werden_nicht_verfolgt(tmp_path):
+    """Sonst könnte der Server über eine Verknüpfung beim nächsten Start (als root) eine
+    fremde Datei übernehmen."""
+    fremd = tmp_path / "fremd.txt"
+    fremd.write_text("gehört root")
+    daten = tmp_path / "data"
+    daten.mkdir()
+    (daten / "verknuepfung").symlink_to(fremd)
+    (daten / "ordner-verknuepfung").symlink_to(tmp_path, target_is_directory=True)
+    bereite_vor(daten, uid=12345, gid=12345)
+    assert fremd.stat().st_uid == 0 and tmp_path.stat().st_uid == 0
+    assert daten.stat().st_uid == 12345

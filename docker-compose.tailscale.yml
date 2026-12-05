@@ -25,7 +25,9 @@ services:
       - ./tailscale:/config:ro
 
   winetrack:
-    build: ./server
+    build:
+      context: ./server
+      pull: true   # Basis-Image bei jedem Bau frisch holen (Sicherheitsupdates)
     restart: unless-stopped
     env_file: .env
     # Der Server teilt sich das Netz mit dem Tailscale-Container und hat keinen eigenen

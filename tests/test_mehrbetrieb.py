@@ -137,7 +137,7 @@ def test_betrieb_anlegen(ordner, server):
     # Caddy neu laden
     assert docker.kurz() == [
         "-f docker-compose.yml up -d",
-        "-t winetrack-server:neu ../server",
+        "--pull -t winetrack-server:neu ../server",
         "winetrack-server:neu winetrack-server:mustergut",
         "-p winetrack-mustergut -f betrieb.yml",
         "-f docker-compose.yml exec -T caddy caddy reload --config /etc/caddy/Caddyfile",
@@ -238,7 +238,7 @@ def test_aktualisieren_sichert_zuerst(ordner, server, tmp_path):
     # selbst eine angelegt, deshalb nicht auf genau eine Datei prüfen.
     assert list((tmp_path / "sicherung").glob("winetrack_*.sqlite.gz"))
     # einmal bauen, dann sichern, Image übernehmen, neu starten
-    assert docker.kurz() == ["-t winetrack-server:neu ../server",
+    assert docker.kurz() == ["--pull -t winetrack-server:neu ../server",
                              "winetrack-server:neu winetrack-server:mustergut",
                              "-p winetrack-mustergut -f betrieb.yml"]
     assert docker.befehle[0][0][:2] == ["docker", "build"] and "exec" in docker.befehle[1][0]
@@ -256,7 +256,7 @@ def test_ohne_sicherung_kein_update(ordner, tmp_path):
         ergebnis, = v.aktualisieren()
         assert not ergebnis["ok"] and "Sicherung fehlgeschlagen" in ergebnis["fehler"]
         # gebaut wird vorab; der Betrieb läuft aber ohne Sicherung nicht mit dem neuen Image
-        assert docker.kurz() == ["-t winetrack-server:neu ../server"]
+        assert docker.kurz() == ["--pull -t winetrack-server:neu ../server"]
         assert main(["aktualisieren"], v) == 1
 
 
@@ -353,7 +353,7 @@ def test_eingang_ueber_vorhandenen_caddy_container(ordner, server):
         "inspect -f {{json .NetworkSettings.Networks}} pms-caddy",
         "network connect winetrack-eingang pms-caddy",
     ]
-    assert docker.kurz()[3:] == ["-t winetrack-server:neu ../server",
+    assert docker.kurz()[3:] == ["--pull -t winetrack-server:neu ../server",
                                  "winetrack-server:neu winetrack-server:mustergut",
                                  "-p winetrack-mustergut -f betrieb.yml",
                                  "pms-caddy caddy reload --config /etc/caddy/Caddyfile"]
@@ -484,7 +484,7 @@ def test_bau_fehlgeschlagen_kein_betrieb_wird_angefasst(ordner, server):
     docker.befehle.clear()
     ergebnis, = v.aktualisieren()
     assert not ergebnis["ok"] and "Bau fehlgeschlagen" in ergebnis["fehler"]
-    assert docker.kurz() == ["-t winetrack-server:neu ../server"]  # nichts gesichert, getaggt
+    assert docker.kurz() == ["--pull -t winetrack-server:neu ../server"]  # nichts gesichert, getaggt
 
 
 # ------------------------------------------------- Stilllegen und löschen
@@ -611,3 +611,29 @@ def test_datum_in_der_verwaltung_deutsch():
     assert datum_de("2026-12-03T20:31:00") == "03.12.2026 20:31"
     assert datum_de("2026-12-03") == "03.12.2026"
     assert datum_de(None) == "" and datum_de("keine") == "keine"
+
+
+
+def test_sicherungen_ohne_verknuepfungen(ordner):
+    """Der Ordner ist im Container des Betriebs beschreibbar; eine Verknüpfung auf eine
+    Datei des Servers darf die Verwaltung (als root) nicht ausliefern."""
+    eingerichtet(ordner)
+    geheim = ordner / "geheim.txt"
+    geheim.write_text("nur für root")
+    (ordner / "sicherung" / "mustergut" / "winetrack_2099-01-01_000000.sqlite.gz").symlink_to(geheim)
+    namen = [p.name for p in verwaltung(ordner, Docker()).sicherungen("mustergut")]
+    assert namen == ["winetrack_2026-12-02_023000.sqlite.gz",
+                     "winetrack_2026-12-01_023000.sqlite.gz"]
+
+
+def test_liste_uebernimmt_vom_betrieb_nur_den_zustand(ordner):
+    eingerichtet(ordner)
+    antwort = ('{"status": 200, "text": "{\\"version\\": \\"0.5.1\\", '
+               '\\"auswertung_offen\\": 2, \\"betrieb\\": \\"fremd\\", '
+               '\\"adresse\\": \\"https://boese.example\\"}"}')
+    v = Verwaltung(ordner, laeufer=lambda b, **k: antwort if "python" in b else "",
+                   warte=lambda s: None)
+    zeile, = v.liste()
+    assert zeile["laeuft"] and zeile["auswertung_offen"] == 2 and zeile["version"] == "0.5.1"
+    assert zeile["betrieb"] == "mustergut"
+    assert zeile["adresse"] == "https://mustergut.wine-track.test.de"

@@ -50,7 +50,7 @@ ARBEITSGAENGE = (PFLANZENSCHUTZ, "Mulchen", "Laubarbeit", "Bodenbearbeitung", "R
 def _sicher(text: object) -> str:
     """Verhindert, dass Excel einen Zellinhalt als Formel ausführt."""
     text = "" if text is None else str(text)
-    return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
 def buero_routen(db: Datenbank, cfg: Einstellungen, hintergrund: Hintergrund,

@@ -56,7 +56,7 @@ def _h(sekunden: float) -> str:
 def _sicher(text: str | None) -> str:
     """Verhindert, dass Excel einen Zellinhalt als Formel ausführt."""
     text = text or ""
-    return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
 def erzeuge_app(cfg: Einstellungen) -> Starlette:
@@ -224,7 +224,7 @@ def erzeuge_app(cfg: Einstellungen) -> Starlette:
                 sicher(z["schlag_name"]), z["start_text"], z["ende_text"], h(z["brutto_s"]),
                 h(z["arbeit_s"]), h(z["stand_s"]), h(z["pause_s"]),
                 sicher(z["fahrer"]), sicher(z["arbeitsgang"]), sicher(z["geraet"]),
-                ", ".join(z["hinweise"]), sicher(z["bemerkung"]),
+                sicher(", ".join(z["hinweise"])), sicher(z["bemerkung"]),
             ])
         return Response(
             "﻿" + puffer.getvalue(), media_type="text/csv; charset=utf-8",

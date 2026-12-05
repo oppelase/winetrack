@@ -21,8 +21,12 @@ def bereite_vor(daten: Path, uid: int = BENUTZER, gid: int = BENUTZER) -> None:
     if os.geteuid() != 0:
         return
     for pfad in (daten, *daten.rglob("*")):
-        if pfad.stat().st_uid != uid:
-            os.chown(pfad, uid, gid)
+        # Verknüpfungen nie verfolgen: Sonst könnte der Server über eine Verknüpfung im
+        # Datenordner beim nächsten Start (als root) eine fremde Datei übernehmen.
+        if pfad.is_symlink():
+            continue
+        if pfad.lstat().st_uid != uid:
+            os.chown(pfad, uid, gid, follow_symlinks=False)
 
 
 def gib_rechte_ab(uid: int = BENUTZER, gid: int = BENUTZER) -> None:

@@ -19,6 +19,18 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 
+
+class _KeineWeiterleitung(urllib.request.HTTPRedirectHandler):
+    """Weiterleitungen nicht folgen: Sonst ginge der Schlüssel des Loggers an eine andere
+    Adresse mit. Eine Weiterleitung gilt als Fehler, die Datei bleibt und wird später
+    noch einmal gesendet."""
+
+    def redirect_request(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        return None
+
+
+_OHNE_WEITERLEITUNG = urllib.request.build_opener(_KeineWeiterleitung)
+
 class Uploader:
     def __init__(
         self,
@@ -76,7 +88,7 @@ class Uploader:
         anfrage = urllib.request.Request(
             self._beacon_url, headers={"X-Device": self._device, "X-Api-Key": self._schluessel})
         try:
-            with urllib.request.urlopen(anfrage, timeout=self._timeout) as antwort:
+            with _OHNE_WEITERLEITUNG.open(anfrage, timeout=self._timeout) as antwort:
                 adressen = json.loads(antwort.read().decode("utf-8"))["adressen"]
             return [str(a).lower() for a in adressen]
         except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError) as exc:
@@ -95,7 +107,7 @@ class Uploader:
                 "X-Api-Key": self._schluessel,
             },
         )
-        with urllib.request.urlopen(anfrage, timeout=self._timeout) as antwort:
+        with _OHNE_WEITERLEITUNG.open(anfrage, timeout=self._timeout) as antwort:
             ergebnis = json.loads(antwort.read().decode("utf-8"))
         if ergebnis.get("status") not in ("ok", "duplikat"):
             raise ValueError(f"unerwartete Antwort: {ergebnis}")

@@ -1,6 +1,8 @@
 services:
   winetrack:
-    build: ./server
+    build:
+      context: ./server
+      pull: true   # Basis-Image bei jedem Bau frisch holen (Sicherheitsupdates)
     restart: unless-stopped
     env_file: .env
     # nur im internen Docker-Netz erreichbar; von außen geht alles über Caddy (HTTPS)
