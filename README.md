@@ -316,7 +316,7 @@ Chef auf der Seite **Benutzer** an.
 | Rolle | darf |
 |---|---|
 | **Chef** | alles: Konten verwalten, Flächen importieren, Fahrer und Geräte ändern, neu auswerten, festschreiben |
-| **Büro** | Einsätze bearbeiten, Pflanzenschutz erfassen, bestätigen und stornieren, Mittel und BBCH-Stand pflegen, alles ansehen und herunterladen |
+| **Büro** | Einsätze bearbeiten (festgeschriebene Tage nur der Chef), Pflanzenschutz erfassen, bestätigen und stornieren, Mittel und BBCH-Stand pflegen, alles ansehen und herunterladen |
 
 **Ersteinrichtung:** Solange es kein Konto gibt, fragt die Anmeldeseite nach dem
 Zugangs-Token (`WINETRACK_ADMIN_TOKEN` aus der `.env`). Danach als Erstes das eigene
@@ -571,7 +571,8 @@ Stunden je Hektar aus.
 - **Festschreiben:** Bis zum eingetragenen Datum wird nichts mehr neu berechnet, auch
   nicht nach einem Flächenimport, geänderten Beacons oder Einstellungen. Abgerechnete
   Monate so schützen. Kommen für einen festgeschriebenen Tag noch Daten nach (Logger
-  war lange ohne Netz), wird nur dieser Tag ausgewertet.
+  war lange ohne Netz), wird nur dieser Tag ausgewertet. Einsätze an festgeschriebenen
+  Tagen von Hand ändern, löschen oder den Tag neu auswerten lassen darf nur der Chef.
 
 Arbeit über Mitternacht: Ein Einsatz gehört ganz zu dem Tag, an dem er beginnt, auch
 wenn er erst nach Mitternacht endet; dasselbe gilt für Fahrten. Er erscheint einmal, mit

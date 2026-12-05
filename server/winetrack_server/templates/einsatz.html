@@ -1,6 +1,9 @@
 {% extends "basis.html" %}
 {% block inhalt %}
 <h2>{% if f.bisher %}Einsatz ändern{% else %}Einsatz von Hand eintragen{% endif %}</h2>
+{% if festgeschrieben %}<p class="hinweis-box">Bis {{ fest_bis | datum }} ist festgeschrieben.
+{% if ich and ich.chef %}Als Chef können Sie diesen Tag trotzdem ändern.{% else %}Diesen Tag kann nur
+der Chef ändern.{% endif %}</p>{% endif %}
 <form method="post" action="/einsatz">
   <input type="hidden" name="bisher" value="{{ f.bisher }}">
   {% if f.bisher %}<input type="hidden" name="device" value="{{ f.device }}"><p>Schlepper: <b>{{ f.device }}</b></p>

@@ -449,6 +449,50 @@ def test_festgeschriebene_tage_werden_nicht_neu_berechnet(url):
     assert post(url, "/auswertung", {"aktion": "festschreiben", "bis": "x"}).status_code == 400
 
 
+def test_festgeschriebene_tage_aendert_nur_der_chef(url):
+    arbeitstag(url)  # am 12.11.2025
+    hand = {"device": "Handarbeit", "datum": "2025-11-14", "schlag_id": schlag_id(url, "12"),
+            "beginn": "08:00", "ende": "12:30", "fahrer": "Anna", "arbeitsgang": "Rebschnitt"}
+    assert post(url, "/einsatz", hand).status_code == 303
+    for name, rolle in (("Anna", "chef"), ("Bernd", "buero")):
+        assert post(url, "/benutzer", {"aktion": "anlegen", "name": name, "rolle": rolle,
+                                       "passwort": "passwort-123"}).status_code == 303
+    buero = requests.Session()
+    buero.post(url + "/anmelden", data={"name": "Bernd", "passwort": "passwort-123"}, timeout=10)
+    assert post(url, "/auswertung", {"aktion": "festschreiben", "bis": "2025-11-12"}
+                ).status_code == 303
+    zeit = zeit_von_device(url, "schlepper1")
+    vorher = einsaetze(url)
+
+    def buero_post(daten):
+        return buero.post(url + "/einsatz", data=daten, timeout=20, allow_redirects=False)
+
+    gesperrt = [
+        {"device": "schlepper1", "datum": "2025-11-12", "aktion": "automatisch"},
+        {"device": "schlepper1", "bisher": zeit, "datum": "2025-11-12", "aktion": "loeschen"},
+        {**hand, "datum": "2025-11-12"},                       # neuer Einsatz am gesperrten Tag
+        {**hand, "device": "schlepper1", "bisher": zeit},      # vom gesperrten Tag wegschieben
+    ]
+    for daten in gesperrt:
+        antwort = buero_post(daten)
+        assert antwort.status_code == 400 and "nur der Chef" in antwort.text, daten
+    assert einsaetze(url) == vorher
+    assert "Diesen Tag kann nur" in buero.get(url + "/einsatz", params={
+        "device": "schlepper1", "zeit": zeit}, timeout=10).text
+
+    # nach dem festgeschriebenen Tag arbeitet das Büro wie gewohnt
+    assert buero_post({**hand, "beginn": "13:00", "ende": "14:00"}).status_code == 303
+    # der Chef darf auch festgeschriebene Tage ändern
+    assert post(url, "/einsatz", {"device": "schlepper1", "bisher": zeit, "datum": "2025-11-12",
+                                  "aktion": "loeschen"}).status_code == 303
+    assert [e["device"] for e in einsaetze(url)] == ["Handarbeit", "Handarbeit"]
+
+
+def zeit_von_device(url, device):
+    (e,) = [e for e in einsaetze(url) if e["device"] == device]
+    return str(int(e["start"]) + 1)
+
+
 # ------------------------------------------------------------ Betrieb, Schutz
 
 @pytest.mark.parametrize("methode, pfad", [

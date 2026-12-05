@@ -161,11 +161,28 @@ def feld_routen(db: Datenbank, cfg: Einstellungen, hintergrund: Hintergrund,
             jahr = date.fromisoformat(f.get("datum") or "").year
         except ValueError:
             jahr = heute().year
+        fest = db.merker(FEST_BIS) or ""
         return {
             "seite": "uebersicht", "f": f, "fehler": fehler, "handarbeit": HANDARBEIT,
+            "festgeschrieben": bool(fest) and (f.get("datum") or "") <= fest,
+            "fest_bis": fest,
             "schlepper": [*schlepper(), HANDARBEIT], "arbeitsgaenge": arbeitsgaenge,
             "schlaege": db.schlaege_fuer_auswahl(jahr),
         }
+
+    def pruefe_nicht_festgeschrieben(device: str, tag: date, bisher: int | None) -> None:
+        """Festgeschriebene Tage ändert nur der Chef: weder Einsätze von Hand noch neu
+        auswerten. Bei einem verschobenen Einsatz zählt auch der Tag, an dem er bisher lag."""
+        fest = db.merker(FEST_BIS) or ""
+        tage = [tag.isoformat()]
+        if bisher is not None:
+            alt = db.finde_einsatz(device, bisher)
+            if alt is not None:
+                tage.append(datetime.fromtimestamp(alt["start"], cfg.tz).date().isoformat())
+        if fest and any(t <= fest for t in tage):
+            raise EingabeFehler(
+                f"Bis {datum_de(fest)} ist festgeschrieben. Diese Tage kann nur der Chef "
+                "ändern oder neu auswerten lassen.")
 
     @geschuetzt
     async def einsatz(request: Request) -> Response:
@@ -199,6 +216,9 @@ def feld_routen(db: Datenbank, cfg: Einstellungen, hintergrund: Hintergrund,
                 tag = date.fromisoformat(f.get("datum", ""))
             except ValueError:
                 raise EingabeFehler("Bitte ein Datum angeben.") from None
+            ich = zugang.benutzer(request)
+            if aktion != "gesehen" and not (ich is not None and ich.chef):
+                await run_in_threadpool(pruefe_nicht_festgeschrieben, device, tag, bisher)
             if aktion == "automatisch":
                 await run_in_threadpool(wieder_automatisch, db, cfg, device, tag.isoformat())
             elif aktion == "gesehen":  # Hinweis auf nachgelieferte Daten ausblenden
