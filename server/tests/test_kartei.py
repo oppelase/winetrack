@@ -697,3 +697,94 @@ def test_menuepunkt_heisst_rebflaechen(eingelesen):
     assert "<h2>Rebflächen</h2>" in seite and "Schlagkartei" not in seite
     datei = requests.get(f"{eingelesen}/kartei.csv", headers=TOKEN, timeout=20)
     assert 'filename="rebflaechen.csv"' in datei.headers["content-disposition"]
+
+
+# ---------------------------------------------------------------- Bio
+
+def test_bio_stand_mit_und_ohne_umstellungsdatum():
+    from winetrack_server.kartei_seiten import bio_stand
+
+    heute = date(2026, 12, 14)
+    assert bio_stand(0, "", heute)["art"] == "" and bio_stand(0, "2020-01-01", heute)["art"] == ""
+    assert bio_stand(1, "", heute) == {"art": "bio", "text": "Bio", "bio_ab": ""}
+    laeuft = bio_stand(1, "2025-03-01", heute)
+    assert laeuft["art"] == "umstellung" and laeuft["bio_ab"] == "2028-03-01"
+    assert laeuft["text"] == "in Umstellung seit 01.03.2025, Bio ab 01.03.2028"
+    fertig = bio_stand(1, "2023-12-14", heute)  # genau drei Jahre später
+    assert fertig["art"] == "bio" and "Umstellung begonnen 14.12.2023" in fertig["text"]
+    assert bio_stand(1, "2023-12-15", heute)["art"] == "umstellung"
+    assert bio_stand(1, "2024-02-29", heute)["bio_ab"] == "2027-02-28"  # Schalttag
+    assert bio_stand(1, "unsinn", heute)["art"] == "bio"
+
+
+def test_bio_markierung_setzen_auch_fuer_mehrere_flaechen(eingelesen, tmp_path):
+    url = eingelesen
+    r = rebflaechen(tmp_path)
+    erste = r[(10, 0, 1)]["id"]
+    ziel = f"{url}/kartei/flaeche?id={erste}"
+    # ein Umstellungsdatum ohne Bio-Haken ergibt keinen Sinn; das Getippte bleibt stehen
+    falsch = requests.post(ziel, headers=TOKEN, timeout=10, data={"umstellung_seit": "2000-01-01"})
+    assert falsch.status_code == 400 and "Haken bei „Bio“" in falsch.text
+    assert 'value="2000-01-01"' in falsch.text
+    assert requests.post(ziel, headers=TOKEN, timeout=10, data={
+        "bio": "ja", "umstellung_seit": "kein Datum"}).status_code == 400
+
+    # nur diese Rebfläche, Umstellung lange her: Bio
+    assert requests.post(ziel, headers=TOKEN, timeout=10, allow_redirects=False, data={
+        "bio": "ja", "umstellung_seit": "2000-01-01", "klon": "FR 52-86"}).status_code == 303
+    r = rebflaechen(tmp_path)
+    assert (r[(10, 0, 1)]["bio"], r[(10, 0, 1)]["umstellung_seit"], r[(10, 0, 2)]["bio"]) == (
+        1, "2000-01-01", 0)
+    seite = requests.get(ziel, headers=TOKEN, timeout=10).text
+    assert "Bio (Umstellung begonnen 01.01.2000)" in seite and 'name="bio" value="ja" checked' in seite
+    liste = requests.get(f"{url}/kartei", headers=TOKEN, timeout=20).text
+    assert liste.count('<span class="bio bio"') == 1 and "· Bio 0,1500 ha" in liste
+    assert 'data-filter="bio"' in liste
+
+    # für das ganze Flurstück, ohne die übrigen eigenen Angaben der anderen zu ändern
+    assert requests.post(ziel, headers=TOKEN, timeout=10, allow_redirects=False, data={
+        "bio": "ja", "umstellung_seit": "2000-01-01", "klon": "FR 52-86",
+        "bio_fuer": "flurstueck"}).status_code == 303
+    r = rebflaechen(tmp_path)
+    assert (r[(10, 0, 2)]["bio"], r[(10, 0, 2)]["klon"], r[(11, 2, 1)]["bio"]) == (1, "", 0)
+
+    # für alle Rebflächen des Betriebs, mit einem Datum weit in der Zukunft: in Umstellung
+    assert requests.post(ziel, headers=TOKEN, timeout=10, allow_redirects=False, data={
+        "bio": "ja", "umstellung_seit": "2999-01-01", "bio_fuer": "alle"}).status_code == 303
+    r = rebflaechen(tmp_path)
+    assert {x["bio"] for x in r.values()} == {1}
+    assert {x["umstellung_seit"] for x in r.values()} == {"2999-01-01"}
+    liste = requests.get(f"{url}/kartei", headers=TOKEN, timeout=20).text
+    assert liste.count('<span class="bio umstellung"') == 4 and "in Umstellung 0,3000 ha" in liste
+    text = requests.get(f"{url}/kartei.csv", headers=TOKEN, timeout=20).content.decode("utf-8-sig")
+    assert "Bio;Umstellung seit;Bio ab" in text.splitlines()[0]
+    assert "in Umstellung;01.01.2999;01.01.3002" in text.splitlines()[1]
+
+    # wieder abschalten für alle; die neue Kartei lässt die Markierung stehen (eigene Angabe)
+    assert requests.post(ziel, headers=TOKEN, timeout=10, allow_redirects=False, data={
+        "bio": "ja", "bio_fuer": "alle"}).status_code == 303
+    assert lies_ein(url).status_code == 303
+    assert {x["bio"] for x in rebflaechen(tmp_path).values()} == {1}
+    assert requests.post(ziel, headers=TOKEN, timeout=10, allow_redirects=False,
+                         data={"bio_fuer": "alle"}).status_code == 303
+    assert {x["bio"] for x in rebflaechen(tmp_path).values()} == {0}
+    # das Büro sieht die Markierung, ändert sie aber nicht
+    b = buero(url)
+    assert b.post(ziel, data={"bio": "ja"}, timeout=10).status_code == 403
+
+
+def test_bestehende_datenbank_bekommt_die_bio_spalten(tmp_path):
+    import sqlite3
+
+    pfad = tmp_path / "alt.sqlite"
+    Datenbank(pfad)
+    with sqlite3.connect(pfad) as con:  # Stand vor dieser Version: ohne die beiden Spalten
+        con.execute("ALTER TABLE rebflaechen DROP COLUMN bio")
+        con.execute("ALTER TABLE rebflaechen DROP COLUMN umstellung_seit")
+    db = Datenbank(pfad)
+    db.uebernimm_kartei([lies_text(K + "20 00 3 Chardonnay 2002 15 00 2A").flaechen[0].als_dict()],
+                        2026)
+    (r,) = db.liste_rebflaechen()
+    assert (r["bio"], r["umstellung_seit"]) == (0, "")
+    assert db.setze_bio(True, "2025-01-01") == 1
+    assert db.liste_rebflaechen()[0]["bio"] == 1

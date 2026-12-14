@@ -52,6 +52,7 @@ from .zugang import VORLAGEN, Zugang, datum_de, stunden
 
 MAX_VERTRAG = 15 * 1024 * 1024
 PACHT_VORWARNUNG_TAGE = 183
+UMSTELLUNG_MONATE = 36   # Dauerkulturen: so lange dauert die Umstellung auf Bio
 MAX_FLURSTUECKE_JE_LAUF = 2000   # so viele Flurstücke holt ein Lauf höchstens vom Kataster
 FARBEN = ("#7a8a50", "#b5651d", "#4f7cac", "#9b2c2c", "#8e6bbf", "#2f6b3a", "#c79a2b", "#3b8f8c",
           "#a14a76", "#6b513d", "#5b6c8f", "#88a04b", "#c2552d", "#40607a")
@@ -106,6 +107,33 @@ def _sicher(text: object) -> str:
 def ganzzahl(text: str | None) -> int | None:
     """Eine Nummer aus der Adresszeile; Unsinn und Überlängen ergeben nichts."""
     return int(text) if text and text.isdigit() and len(text) <= 9 else None
+
+
+def bio_stand(bio: object, umstellung_seit: str | None, heute: date) -> dict:
+    """Ob eine Rebfläche konventionell, in Umstellung oder Bio ist.
+
+    Mit Datum gilt die Fläche bis drei Jahre nach Beginn der Umstellung als "in Umstellung"
+    (Dauerkulturen), danach als Bio. Ohne Datum ist eine markierte Fläche einfach Bio.
+    Das ist eine Merkhilfe; maßgeblich ist die Bescheinigung der Kontrollstelle.
+    """
+    if not bio:
+        return {"art": "", "text": "", "bio_ab": ""}
+    try:
+        seit = date.fromisoformat(umstellung_seit or "")
+    except ValueError:
+        return {"art": "bio", "text": "Bio", "bio_ab": ""}
+    monat = seit.month - 1 + UMSTELLUNG_MONATE
+    jahr, monat = seit.year + monat // 12, monat % 12 + 1
+    try:
+        ab = date(jahr, monat, seit.day)
+    except ValueError:  # 29. Februar und Monatsenden
+        ab = date(jahr, monat, 28)
+    if heute < ab:
+        return {"art": "umstellung", "bio_ab": ab.isoformat(),
+                "text": f"in Umstellung seit {datum_de(seit)}, Bio ab "
+                        f"{datum_de(ab)}"}
+    return {"art": "bio", "text": f"Bio (Umstellung begonnen {datum_de(seit)})",
+            "bio_ab": ab.isoformat()}
 
 
 def sorten_farben(flaechen: list[dict]) -> dict[str, str]:
@@ -313,6 +341,7 @@ def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
                 name + ("" if anteil > 0.9 else f" ({anteil * 100:.0f} %)")
                 for name, anteil in anteile(polygone, schlag_flaechen)) if polygone else ""
             r["farbe"] = farben.get(r["sorte"], UNBESTOCKT)
+            r["bio_stand"] = bio_stand(r["bio"], r["umstellung_seit"], heute())
             if ich_chef:
                 r["vertraege"] = pacht.get(s, [])
         return {"flaechen": flaechen, "schlaege": alle_schlaege, "farben": farben}
@@ -358,6 +387,9 @@ def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
             "sorten": sorted(sorten_summe.values(), key=lambda s: -s["m2"]),
             "bestockt_m2": sum(r["netto_m2"] for r in bestockt),
             "netto_m2": sum(r["netto_m2"] for r in flaechen if r["in_kartei"]),
+            "bio_m2": sum(r["netto_m2"] for r in bestockt if r["bio_stand"]["art"] == "bio"),
+            "umstellung_m2": sum(r["netto_m2"] for r in bestockt
+                                 if r["bio_stand"]["art"] == "umstellung"),
             "jahr": max((r["kartei_jahr"] or 0 for r in flaechen), default=0) or None,
             "stand": db.flurstueck_stand(), "laedt": lader.laeuft,
             "zu_teilen": sum(1 for r in flaechen if r["zu_teilen"] and r["erste"]),
@@ -459,7 +491,7 @@ def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
                     "Sortenschlüssel", "Pflanzjahr", "Nettorebfläche (a)", "Katasterfläche (a)",
                     "Schlag", "Klon", "Unterlage", "Zeilenbreite (m)", "Stockabstand (m)",
                     "Erziehungsart", "Bemerkung", "Rodungsdatum", "Pflanzrecht bis",
-                    "in der Kartei"]
+                    "in der Kartei", "Bio", "Umstellung seit", "Bio ab"]
             if ich.chef:
                 kopf += ["Besitzform", "Verpächter", "Vertragsende"]
             w.writerow(kopf)
@@ -472,7 +504,10 @@ def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
                     _sicher(r["unterlage"]), meter(r["zeilenbreite_m"]),
                     meter(r["stockabstand_m"]), _sicher(r["erziehung"]), _sicher(r["bemerkung"]),
                     datum_de(r["rodungsdatum"]), datum_de(r["pflanzrecht_bis"]),
-                    "ja" if r["in_kartei"] else "nein"]
+                    "ja" if r["in_kartei"] else "nein",
+                    {"bio": "ja", "umstellung": "in Umstellung"}.get(r["bio_stand"]["art"], "nein"),
+                    datum_de(r["umstellung_seit"]) if r["bio"] else "",
+                    datum_de(r["bio_stand"]["bio_ab"])]
                 if ich.chef:
                     zeile += [BESITZFORMEN.get(r["besitzform"], ""),
                               _sicher(" / ".join(v["verpaechter"] for v in r["vertraege"])),
@@ -515,12 +550,21 @@ def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
             "danach": nummern[stelle + 1] if stelle + 1 < len(nummern) else None,
             "stelle": stelle + 1, "anzahl": len(nummern),
             "teilen": teilen_adresse(schluessel_von(r)),
+            "bio_stand": bio_stand(r["bio"], r["umstellung_seit"], heute()),
             "vorschlaege": {f: vorhandene(f) for f in ("klon", "unterlage", "erziehung")},
         }
         if ich_chef:
             werte["vertraege"] = [v for v in db.liste_pachtvertraege()
                                   if schluessel_von(r) in v["flurstuecke"]]
         return werte
+
+    def _datum_feld(text: str, name: str) -> str:
+        if not text:
+            return ""
+        try:
+            return date.fromisoformat(text).isoformat()
+        except ValueError:
+            raise EingabeFehler(f"{name}: bitte ein Datum angeben.") from None
 
     def _zahl(text: str, name: str) -> float | None:
         text = text.strip().replace(",", ".")
@@ -545,7 +589,7 @@ def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
         if not ich.chef:
             r.pop("besitzform", None)
         fehler = None
-        eingabe: dict[str, str] = {}
+        eingabe: dict[str, object] = {}
         if request.method == "POST":
             async with request.form(max_files=0, max_fields=20) as formular:
                 f = {k: " ".join(str(v).split()) for k, v in formular.items()}
@@ -555,7 +599,19 @@ def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
                 werte["bemerkung"] = f.get("bemerkung", "")[:1000]
                 werte["zeilenbreite_m"] = _zahl(f.get("zeilenbreite_m", ""), "Zeilenbreite")
                 werte["stockabstand_m"] = _zahl(f.get("stockabstand_m", ""), "Stockabstand")
+                werte["bio"] = int(f.get("bio") == "ja")
+                werte["umstellung_seit"] = _datum_feld(f.get("umstellung_seit", ""),
+                                                       "Umstellung begonnen am")
+                if werte["umstellung_seit"] and not werte["bio"]:
+                    raise EingabeFehler("Ein Umstellungsdatum gibt es nur bei einer Bio-Fläche: "
+                                        "bitte den Haken bei „Bio“ setzen oder das Datum leeren.")
                 await run_in_threadpool(db.aendere_rebflaeche, r["id"], werte)
+                # die Bio-Angabe gilt meist für mehrere Flächen zugleich
+                umfang = f.get("bio_fuer", "")
+                if umfang in ("flurstueck", "alle"):
+                    await run_in_threadpool(
+                        db.setze_bio, bool(werte["bio"]), werte["umstellung_seit"],
+                        schluessel_von(r) if umfang == "flurstueck" else None)
                 ziel = ganzzahl(f.get("weiter")) or r["id"]
                 return RedirectResponse(f"/kartei/flaeche?id={ziel}&info=" + quote(
                     "Gespeichert." if ziel == r["id"] else
@@ -566,9 +622,11 @@ def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
                 # das Getippte bleibt stehen, auch die Zahlen
                 eingabe = {k: f.get(k, "") for k in ("name", "klon", "unterlage", "erziehung",
                                                      "bemerkung", "zeilenbreite_m",
-                                                     "stockabstand_m")}
+                                                     "stockabstand_m", "umstellung_seit")}
+                eingabe["bio"] = f.get("bio") == "ja"
         daten = await run_in_threadpool(flaeche_werte, r, ich.chef)
-        e = {k: r[k] for k in ("name", "klon", "unterlage", "erziehung", "bemerkung")}
+        e = {k: r[k] for k in ("name", "klon", "unterlage", "erziehung", "bemerkung", "bio",
+                               "umstellung_seit")}
         e["zeilenbreite_m"], e["stockabstand_m"] = meter(r["zeilenbreite_m"]), meter(
             r["stockabstand_m"])
         e.update(eingabe)

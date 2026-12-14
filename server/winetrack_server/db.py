@@ -294,6 +294,9 @@ _NACHTRAEGE = [
     ("ps_anwendungen", "storniert_von", "TEXT NOT NULL DEFAULT ''"),
     # Zeitpunkt, zu dem für einen von Hand korrigierten Tag noch Daten eingegangen sind
     ("manuelle_tage", "neue_daten", "REAL"),
+    # Rebflächen: ökologisch bewirtschaftet, und seit wann die Umstellung läuft (JJJJ-MM-TT)
+    ("rebflaechen", "bio", "INTEGER NOT NULL DEFAULT 0"),
+    ("rebflaechen", "umstellung_seit", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 # Kennungen wie "14.0" aus Shapefiles mit Kommazahl als Schlagnummer (einmalige Umstellung)
@@ -1098,7 +1101,7 @@ class Datenbank:
                       "los_nr", "pflanzjahr", "pflanzdatum", "rodungsdatum", "pflanzrecht_bis",
                       "ohne_pflanzrecht")
     _EIGENE_FELDER = ("name", "klon", "unterlage", "zeilenbreite_m", "stockabstand_m",
-                      "erziehung", "bemerkung")
+                      "erziehung", "bemerkung", "bio", "umstellung_seit")
     _FS = "gemarkung_nr = ? AND flur = ? AND zaehler = ? AND nenner = ?"
     TEILUNG = "teilung:"  # Merker einer angefangenen Teilung, gefolgt vom Flurstück
 
@@ -1213,6 +1216,15 @@ class Datenbank:
             con.execute(
                 f"UPDATE rebflaechen SET {', '.join(k + ' = ?' for k in felder)} WHERE id = ?",
                 (*felder.values(), rebflaeche_id))
+
+    def setze_bio(self, bio: bool, umstellung_seit: str,
+                  flurstueck: tuple[int, int, int, int] | None = None) -> int:
+        """Setzt die Bio-Markierung für alle Rebflächen der Kartei oder eines Flurstücks."""
+        with self.verbindung() as con:
+            wo, werte = ("in_kartei = 1", ()) if flurstueck is None else (self._FS, flurstueck)
+            return con.execute(
+                f"UPDATE rebflaechen SET bio = ?, umstellung_seit = ? WHERE {wo}",
+                (int(bio), umstellung_seit, *werte)).rowcount
 
     def setze_teilflaechen(self, flurstueck: tuple[int, int, int, int],
                            geometrien: dict[int, str | None]) -> None:

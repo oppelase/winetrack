@@ -533,7 +533,13 @@ und Pflanzenschutz werden weiter je Schlag gezählt.
    oder Zahl der Rebflächen eines Flurstücks, wird seine Teilung aufgehoben; die Vorschau
    nennt die betroffenen Flurstücke.
 4. **Eigene Angaben** je Rebfläche (Chef): Name, Klon, Unterlage, Zeilenbreite,
-   Stockabstand, Erziehungsart, Bemerkung.
+   Stockabstand, Erziehungsart, Bemerkung und die **Bio-Markierung** mit freiwilligem
+   Datum "Umstellung begonnen am". Mit Datum gilt die Fläche drei Jahre lang als "in
+   Umstellung", danach als Bio; ohne Datum gleich als Bio. Die Angabe lässt sich in einem
+   Schritt für alle Rebflächen des Flurstücks oder des Betriebs übernehmen. Liste, Summen
+   und CSV zeigen sie. Das ist eine Merkhilfe; maßgeblich ist die Bescheinigung der
+   Kontrollstelle. Mit der Betriebsart des Servers (`WINETRACK_BETRIEBSART`, Prüfung der
+   Pflanzenschutzmittel) hat die Markierung nichts zu tun.
 5. **Pachtverträge** (nur Chef, auch die Besitzform sieht nur er): Verpächter mit
    Anschrift, Telefon und E-Mail, Beginn, Ende, Kündigungsfrist, Pachtpreis, die
    Flurstücke des Vertrags und der Vertrag als PDF (höchstens 15 MB). Die Datei liegt in

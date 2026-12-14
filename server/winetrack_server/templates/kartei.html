@@ -46,7 +46,8 @@ Pachtvertrag mit <b>{{ v.verpaechter }}</b> {{ "ist am" if v.abgelaufen else "en
 Weinbaukartei liest ein Konto mit der Rolle Chef ein.{% endif %}</p>
 {% else %}
 <p>Stand: Weinbaukartei {{ jahr or "" }} · bestockte Rebfläche <b>{{ hektar(bestockt_m2) }} ha</b>
-{% if ich.chef %} · davon gepachtet {{ hektar(pacht_m2) }} ha{% endif %}</p>
+{% if ich.chef %} · davon gepachtet {{ hektar(pacht_m2) }} ha{% endif %}
+{% if bio_m2 or umstellung_m2 %} · Bio {{ hektar(bio_m2) }} ha{% if umstellung_m2 %}, in Umstellung {{ hektar(umstellung_m2) }} ha{% endif %}{% endif %}</p>
 
 {% if laedt or stand.geladen < stand.gesamt %}
 <p class="hinweis-box">Umrisse der Flurstücke: {{ stand.geladen }} von {{ stand.gesamt }} geladen{% if laedt %}. Das Laden
@@ -155,16 +156,17 @@ document.querySelectorAll("svg.flurkarte").forEach(function (svg, nummer) {
 <p><label>Suchen <input type="search" id="suche" placeholder="Flurstück, Lage, Sorte, Name …" size="30"></label>
   <small>Zeigen: <a href="#liste" data-filter="">alle</a> · <a href="#liste" data-filter="bestockt">bestockt</a> ·
   <a href="#liste" data-filter="unbestockt">unbestockt</a>{% if ich.chef %} · <a href="#liste" data-filter="pacht">gepachtet</a>{% endif %} ·
-  <a href="#liste" data-filter="teilen">noch zu teilen</a></small>
+  <a href="#liste" data-filter="teilen">noch zu teilen</a> · <a href="#liste" data-filter="bio">Bio und Umstellung</a></small>
   <small id="treffer"></small></p>
 <div class="wrap"><table id="rebflaechen">
   <tr><th>Flurstück</th><th>Lage</th><th>Name</th><th>Sorte</th><th>Pflanzjahr</th><th class="zahl">Fläche (Ar)</th>
       {% if ich.chef %}<th>Besitz</th>{% endif %}<th>Schlag</th><th>Hinweise</th><th></th></tr>
   {% for r in flaechen %}
-  <tr id="r{{ r.id }}" data-art="{{ 'bestockt' if r.sorte else 'unbestockt' }}{{ ' teilen' if r.zu_teilen }}{{ ' pacht' if ich.chef and r.besitzform == 2 }}" data-m2="{{ r.netto_m2 if r.in_kartei else 0 }}"{% if not r.in_kartei %} style="opacity:.55"{% endif %}>
+  <tr id="r{{ r.id }}" data-art="{{ 'bestockt' if r.sorte else 'unbestockt' }}{{ ' teilen' if r.zu_teilen }}{{ ' bio' if r.bio_stand.art }}{{ ' pacht' if ich.chef and r.besitzform == 2 }}" data-m2="{{ r.netto_m2 if r.in_kartei else 0 }}"{% if not r.in_kartei %} style="opacity:.55"{% endif %}>
       <td class="s-flst"><a href="/kartei/flaeche?id={{ r.id }}">{{ r.flurstueck }}</a>{% if r.mehrere %} <small title="laufende Nummer der Rebfläche auf diesem Flurstück, wie in der Weinbaukartei">Pos. {{ r.position }}</small>{% endif %}</td>
       <td class="s-lage">{{ r.ort }}</td><td class="s-name">{{ r.name }}</td>
-      <td class="s-sorte">{% if r.sorte %}<span style="display:inline-block;width:.8rem;height:.6rem;background:{{ r.farbe }}"></span> {{ r.sorte }}{% else %}<small>unbestockt</small>{% endif %}</td>
+      <td class="s-sorte">{% if r.sorte %}<span style="display:inline-block;width:.8rem;height:.6rem;background:{{ r.farbe }}"></span> {{ r.sorte }}{% else %}<small>unbestockt</small>{% endif %}
+        {% if r.bio_stand.art %}<span class="bio {{ r.bio_stand.art }}" title="{{ r.bio_stand.text }}">{{ "Bio" if r.bio_stand.art == "bio" else "Umstellung" }}</span>{% endif %}</td>
       <td class="s-jahr">{{ r.pflanzjahr or "" }}</td><td class="zahl s-flaeche">{{ ar(r.netto_m2) }}</td>
       {% if ich.chef %}<td class="s-besitz">{{ besitzformen.get(r.besitzform, "") }}{% if r.besitzform == 2 %}<br><small>{% for v in r.vertraege %}<a href="/pacht/vertrag?id={{ v.id }}">{{ v.verpaechter }}</a>{% if v.ende %}, bis {{ v.ende | datum }}{% endif %}{{ "; " if not loop.last }}{% else %}<a href="/pacht/vertrag?flurstueck={{ r.gemarkung_nr }}-{{ r.flur }}-{{ r.zaehler }}-{{ r.nenner }}">Vertrag fehlt</a>{% endfor %}</small>{% endif %}</td>{% endif %}
       <td class="s-schlag">{{ r.schlag }}</td>

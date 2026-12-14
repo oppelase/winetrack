@@ -276,6 +276,11 @@ table.angaben th { border-bottom: 1px solid var(--linie); width: 17rem; vertical
 svg.flurkarte { width: 100%; height: min(70vh, 38rem); border: 1px solid #ddd; background: #fafaf7;
                 touch-action: pan-y; }
 .unternav { margin: 0 0 1.2rem; }
+/* Bio-Markierung an einer Rebfläche */
+.bio { display: inline-block; font-family: var(--schild); font-size: 10px; letter-spacing: .1em;
+       text-transform: uppercase; padding: 1px 6px; border: 1px solid var(--gruen); color: var(--gruen);
+       white-space: nowrap; vertical-align: middle; }
+.bio.umstellung { border-style: dashed; color: #8a5a00; border-color: #8a5a00; }
 .kartenknoepfe { margin: 0 0 .3rem; display: flex; flex-wrap: wrap; gap: .3rem; }
 .legende { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; font-size: .85rem; margin: .3rem 0 1rem; }
 .legende i { display: inline-block; width: 1rem; height: .7rem; margin-right: .35rem; border: 1px solid #999; }

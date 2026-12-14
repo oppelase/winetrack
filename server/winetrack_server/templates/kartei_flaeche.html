@@ -42,6 +42,9 @@
 {% else %}<p><small>Teilen geht erst, wenn der Umriss des Flurstücks geladen ist.</small></p>{% endif %}{% endif %}
 {% endif %}
 
+{% if bio_stand.art %}<p><span class="bio {{ bio_stand.art }}">{{ "Bio" if bio_stand.art == "bio" else "Umstellung" }}</span>
+{{ bio_stand.text }}.</p>{% endif %}
+
 <h3>Eigene Angaben</h3>
 {% if ich.chef %}
 <form method="post" action="/kartei/flaeche?id={{ r.id }}">
@@ -52,6 +55,17 @@
   <label>Stockabstand (m) <input name="stockabstand_m" value="{{ e.stockabstand_m }}" inputmode="decimal" size="6" placeholder="1,2"></label>
   <label>Erziehungsart <input name="erziehung" value="{{ e.erziehung }}" maxlength="200" list="erziehungen"></label>
   <label>Bemerkung <input name="bemerkung" value="{{ e.bemerkung }}" maxlength="1000" size="50"></label>
+  <fieldset><legend>Bio</legend>
+    <label><input type="checkbox" name="bio" value="ja"{{ " checked" if e.bio }}> Bio-Fläche (ökologisch bewirtschaftet)</label>
+    <label>Umstellung begonnen am <input type="date" name="umstellung_seit" value="{{ e.umstellung_seit }}"></label>
+    <label>Diese Bio-Angabe gilt für <select name="bio_fuer">
+      <option value="">nur diese Rebfläche</option>
+      {% if positionen|length > 1 %}<option value="flurstueck">alle Rebflächen dieses Flurstücks</option>{% endif %}
+      <option value="alle">alle Rebflächen des Betriebs</option></select></label>
+    <small>Das Datum ist freiwillig. Mit Datum zeigt Wine-Track die Fläche drei Jahre lang als „in Umstellung“ und
+    danach als Bio (so lange dauert die Umstellung bei Reben). Ohne Datum gilt die Fläche gleich als Bio. Das ist
+    eine Merkhilfe; maßgeblich ist die Bescheinigung der Kontrollstelle.</small>
+  </fieldset>
   <datalist id="klone">{% for w in vorschlaege.klon %}<option value="{{ w }}">{% endfor %}</datalist>
   <datalist id="unterlagen">{% for w in vorschlaege.unterlage %}<option value="{{ w }}">{% endfor %}</datalist>
   <datalist id="erziehungen">{% for w in vorschlaege.erziehung %}<option value="{{ w }}">{% endfor %}</datalist>
@@ -66,6 +80,7 @@
   <tr><th>Zeilenbreite</th><td>{{ meter(r.zeilenbreite_m) ~ " m" if r.zeilenbreite_m else "" }}</td></tr>
   <tr><th>Stockabstand</th><td>{{ meter(r.stockabstand_m) ~ " m" if r.stockabstand_m else "" }}</td></tr>
   <tr><th>Erziehungsart</th><td>{{ r.erziehung }}</td></tr><tr><th>Bemerkung</th><td>{{ r.bemerkung }}</td></tr>
+  <tr><th>Bio</th><td>{{ bio_stand.text or "nein" }}</td></tr>
 </table></div>
 <p><small>Ändern kann diese Angaben ein Konto mit der Rolle Chef.</small></p>
 {% endif %}
