@@ -637,3 +637,18 @@ def test_liste_uebernimmt_vom_betrieb_nur_den_zustand(ordner):
     assert zeile["laeuft"] and zeile["auswertung_offen"] == 2 and zeile["version"] == "0.5.1"
     assert zeile["betrieb"] == "mustergut"
     assert zeile["adresse"] == "https://mustergut.wine-track.test.de"
+
+
+def test_adressdatei_ist_fuer_caddy_lesbar_auch_mit_strenger_umask(ordner, server):
+    """Der Dienst der Verwaltung läuft mit umask 0077; Caddy (eigener Benutzer) muss die
+    Adressdatei trotzdem lesen können, sonst bekommt der Betrieb kein Zertifikat."""
+    alt = os.umask(0o077)
+    try:
+        verwaltung(ordner, Docker(server)).anlegen("mustergut", [], "bio", "chef",
+                                                   passwort="start-passwort-1")
+    finally:
+        os.umask(alt)
+    assert stat.S_IMODE((ordner / "eingang").stat().st_mode) == 0o755
+    assert stat.S_IMODE((ordner / "eingang" / "mustergut.caddy").stat().st_mode) == 0o644
+    # die .env mit den Schlüsseln bleibt nur für den Besitzer lesbar
+    assert stat.S_IMODE((ordner / "betriebe" / "mustergut" / ".env").stat().st_mode) == 0o600

@@ -234,6 +234,16 @@ def datum_de(wert: str | None) -> str:
     return f"{tag}.{monat}.{jahr}" + (f" {stunde}:{minute}" if stunde else "")
 
 
+def schreibe_fuer_caddy(pfad: Path, text: str) -> None:
+    """Adressdatei für Caddy. Caddy läuft oft als eigener Benutzer und muss Ordner und Datei
+    lesen können, auch wenn der Aufrufer (z. B. der Dienst der Verwaltung) eine strenge
+    umask hat. Die Datei enthält nur Adresse und Port, nichts Geheimes."""
+    pfad.parent.mkdir(parents=True, exist_ok=True)
+    pfad.parent.chmod(0o755)
+    pfad.write_text(text)
+    pfad.chmod(0o644)
+
+
 def schreibe_geheim(pfad: Path, text: str) -> None:
     """Legt die Datei so an, dass nur der Besitzer sie lesen kann."""
     pfad.parent.mkdir(parents=True, exist_ok=True)
@@ -485,7 +495,7 @@ class Verwaltung:
         ziel = (None if art == "eigen" else
                 f"127.0.0.1:{port}" if art == "port" and port is not None else f"wt-{betrieb}:8080")
         eintrag = self.ordner / "eingang" / f"{betrieb}.caddy"
-        eintrag.write_text(caddy_eintrag(betrieb, domain, ziel))
+        schreibe_fuer_caddy(eintrag, caddy_eintrag(betrieb, domain, ziel))
         try:
             self._caddy_neu_laden(art)
         except Fehler:

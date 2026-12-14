@@ -51,9 +51,25 @@ from starlette.routing import Route
 from starlette.templating import Jinja2Templates
 
 if __package__:
-    from .verwalten import ORDNER, Fehler, Verwaltung, datum_de, pruefe_betrieb, schreibe_geheim
+    from .verwalten import (
+        ORDNER,
+        Fehler,
+        Verwaltung,
+        datum_de,
+        pruefe_betrieb,
+        schreibe_fuer_caddy,
+        schreibe_geheim,
+    )
 else:  # als Programm gestartet
-    from verwalten import ORDNER, Fehler, Verwaltung, datum_de, pruefe_betrieb, schreibe_geheim
+    from verwalten import (
+        ORDNER,
+        Fehler,
+        Verwaltung,
+        datum_de,
+        pruefe_betrieb,
+        schreibe_fuer_caddy,
+        schreibe_geheim,
+    )
 
 ZUGANG_DATEI = ORDNER / "verwaltung-zugang.json"
 STANDARD_PORT = 18000
@@ -682,8 +698,7 @@ def main(argumente: list[str] | None = None, verwaltung: Verwaltung | None = Non
                              "Sonst die Verwaltung über einen SSH-Tunnel öffnen: "
                              f"ssh -L {port}:127.0.0.1:{port} <server>")
             eintrag = v.ordner / "eingang" / "verwaltung.caddy"
-            eintrag.parent.mkdir(exist_ok=True)
-            eintrag.write_text(verwaltung_caddy_eintrag(v.basisdomain(), port))
+            schreibe_fuer_caddy(eintrag, verwaltung_caddy_eintrag(v.basisdomain(), port))
             try:
                 v._caddy_neu_laden("port")
             except Fehler:
