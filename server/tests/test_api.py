@@ -499,3 +499,37 @@ def test_csv_fuehrt_keine_formeln_aus():
         for gefaehrlich in ("=1+1", "+1", "-1", "@SUMME(A1)", "\t=1+1", "\r=1+1"):
             assert f(gefaehrlich).startswith("'"), gefaehrlich
         assert f("Am Berg") == "Am Berg"
+
+
+def test_zahlen_mit_komma_und_menue_fuer_das_handy(url):
+    from winetrack_server.zugang import komma
+
+    assert (komma(2.5), komma(2), komma(0.25, 2), komma(1.26, 1)) == ("2,5", "2", "0,25", "1,3")
+    assert komma(None) == "" and komma("") == "" and komma("abc") == "abc"
+    importiere(url)
+    seite = requests.get(f"{url}/", headers={**ADMIN_KOPF, "Accept": "text/html"}, timeout=10).text
+    assert '<td class="zahl">2,00</td>' in seite and "2.00" not in seite
+    # das Menü klappt auf dem Handy auf (ohne Skript) und nennt die aktuelle Seite
+    assert 'class="menue-schalter"' in seite and '<label for="menue-auf" class="menue-knopf">' in seite
+    assert "<b>Einsätze</b>" in seite
+    for punkt in ("Einsätze", "Karte", "Pflanzenschutz", "Jahresbilanz", "Mittel", "BBCH-Stand",
+                  "Rebflächen", "Fahrer &amp; Geräte", "Schlepper", "Benutzer"):
+        assert f">{punkt}</a>" in seite, punkt
+    kartei = requests.get(f"{url}/kartei", headers=ADMIN_KOPF, timeout=10).text
+    assert "<b>Rebflächen</b>" in kartei
+
+
+def test_stildatei_hat_eine_adresse_die_sich_mit_ihrem_inhalt_aendert(url):
+    """Sonst zeigt der Browser nach einem Update die neue Seite mit alten Stilen."""
+    import hashlib
+    import re
+    from pathlib import Path
+
+    import winetrack_server
+
+    stand = hashlib.sha256((Path(winetrack_server.__file__).parent / "static" / "stil.css"
+                            ).read_bytes()).hexdigest()[:10]
+    for pfad in ("/anmelden", "/"):
+        seite = requests.get(url + pfad, headers={**ADMIN_KOPF, "Accept": "text/html"}, timeout=10)
+        assert re.search(r'href="/static/stil\.css\?v=([0-9a-f]{10})"', seite.text).group(1) == stand
+    assert requests.get(f"{url}/static/stil.css?v={stand}", timeout=10).status_code == 200

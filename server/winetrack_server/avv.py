@@ -26,7 +26,7 @@ from .zugang import ROLLEN, VORLAGEN, Zugang, stunden
 
 # Bei jeder inhaltlichen Änderung der Vorlage avv_vertrag.html erhöhen: Dann muss jeder
 # Betrieb dem neuen Text zustimmen, bevor er weiterarbeitet.
-VERSION = "1 (Dezember 2026)"
+VERSION = "2 (Dezember 2026)"
 
 
 @dataclass(frozen=True)

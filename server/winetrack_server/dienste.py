@@ -25,6 +25,7 @@ from .auswertung import (
 from .avv import AvvAngaben
 from .bvl import QUELLE as BVL_QUELLE
 from .db import HANDARBEIT, Datenbank
+from .flurstuecke import QUELLE as FLURSTUECK_QUELLE
 from .geo import utm_vorwaerts
 from .shapefile_io import Shapefile
 
@@ -56,6 +57,7 @@ class Einstellungen:
     sicherung_monate: int = 36                  # danach die erste jedes Monats behalten
     bvl_quelle: str = BVL_QUELLE                # Pflanzenschutzmittel-Verzeichnis des BVL
     avv: AvvAngaben | None = None               # Vertrag zur Auftragsverarbeitung nötig
+    flurstueck_quelle: str = FLURSTUECK_QUELLE  # Umrisse der Flurstücke (Kataster)
 
     @property
     def tz(self) -> ZoneInfo:

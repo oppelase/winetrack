@@ -1,0 +1,34 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<p><a href="/kartei">◀ Rebflächen</a></p>
+<h2>Pachtverträge</h2>
+<p><small>Verpächter, Laufzeit und der Vertrag als PDF, an einem Ort. Diese Seite sieht nur ein Konto mit der Rolle Chef.
+Ein halbes Jahr vor dem Ende eines Vertrags erscheint ein Hinweis auf der Startseite und unter „Rebflächen“. Ist die
+Kündigungsfrist länger, den Termin bitte selbst vormerken. Verlängert sich ein Vertrag von selbst, im Vertrag das neue
+Ende eintragen.</small></p>
+<p><a class="knopf" href="/pacht/vertrag">Neuen Vertrag anlegen</a></p>
+<div class="wrap"><table>
+  <tr><th>Verpächter</th><th>Flurstücke</th><th class="zahl">Fläche (Ar)</th><th>Beginn</th><th>Ende</th><th>Vertrag</th><th></th></tr>
+  {% for v in vertraege %}
+  <tr><td><b>{{ v.verpaechter }}</b>{% if v.telefon %}<br><small>{{ v.telefon }}</small>{% endif %}</td>
+      <td>{% for e in v.flaechen %}{{ e.flurstueck }} <small>{{ e.ort }}</small>{{ ", " if not loop.last }}{% else %}<span class="warn">keine zugeordnet</span>{% endfor %}</td>
+      <td class="zahl">{{ ar(v.m2) }}</td><td>{{ v.beginn | datum }}</td>
+      <td>{{ v.ende | datum or "unbefristet" }}{% if v.zustand %}<br><span class="warn">{{ v.zustand }}</span>{% endif %}</td>
+      <td>{% if v.datei_name %}<a href="/pacht/datei?id={{ v.id }}">PDF laden</a>{% else %}<small>keine Datei</small>{% endif %}</td>
+      <td><a href="/pacht/vertrag?id={{ v.id }}">Öffnen</a><br>
+          <small><a href="/pacht/vertrag?wie={{ v.id }}">Weiterer Vertrag mit diesem Verpächter</a></small></td></tr>
+  {% else %}<tr><td colspan="7">Noch kein Vertrag angelegt.</td></tr>{% endfor %}
+</table></div>
+{% if ohne_vertrag %}
+<h3>Pachtflächen ohne Vertrag</h3>
+<p><small>Laut Weinbaukartei gepachtet, aber noch keinem Vertrag zugeordnet: {{ ohne_vertrag|length }} von {{ gepachtet }} Flurstücken.
+Ein Vertrag kann mehrere Flurstücke umfassen.</small></p>
+<div class="wrap"><table>
+  <tr><th>Flurstück</th><th>Lage</th><th>Sorte</th><th class="zahl">Fläche (Ar)</th><th></th></tr>
+  {% for e in ohne_vertrag %}
+  <tr><td>{{ e.flurstueck }}</td><td>{{ e.ort }}</td><td>{{ e.sorten | join(", ") or "unbestockt" }}</td>
+      <td class="zahl">{{ ar(e.kataster_m2) }}</td><td><a href="/pacht/vertrag?flurstueck={{ e.wert }}">Vertrag anlegen</a></td></tr>
+  {% endfor %}
+</table></div>
+{% endif %}
+{% endblock %}

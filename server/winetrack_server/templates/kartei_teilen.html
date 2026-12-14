@@ -1,0 +1,191 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<p><a href="/kartei">◀ Rebflächen</a></p>
+<h2>Flurstück {{ flurstueck }} teilen <small>{{ ort }}</small></h2>
+<p><small>Die Kartei führt auf diesem Flurstück {{ positionen|length }} Rebflächen. Die Kartei nennt die Nettorebfläche; auf der
+Karte wird das ganze Flurstück gemessen ({{ ar(gemessen_m2) }} a). Zum Vergleich gilt deshalb der <b>Anteil auf der Karte</b>.</small></p>
+<div class="wrap"><table>
+  <tr><th>Rebfläche</th><th>Sorte</th><th>Pflanzjahr</th><th class="zahl">laut Kartei (a)</th><th class="zahl">Anteil auf der Karte (a)</th></tr>
+  {% for p in positionen %}<tr><td>{{ p.position }}</td><td>{{ p.sorte or "unbestockt" }}</td><td>{{ p.pflanzjahr or "" }}</td>
+    <td class="zahl">{{ ar(p.netto_m2) }}</td><td class="zahl"><b>{{ ar(p.anteil_m2) }}</b></td></tr>{% endfor %}
+</table></div>
+
+{% if not fertig %}
+<div class="hinweis-box"><p><b>So geht es:</b> Auf der Karte zwei Punkte antippen, zwischen denen die Grenze verläuft, zum
+Beispiel am Anfang und am Ende einer Zeile. Die Punkte dürfen auch außerhalb des Flurstücks liegen; je weiter sie
+auseinander liegen, desto genauer wird die Richtung. Danach die Linie mit den Pfeilen verschieben, bis die Flächen zu den
+Anteilen oben passen, und „Hier teilen“ drücken.</p>
+<p>Geteilt wird immer nur das Stück, in dem die Mitte der Linie liegt.{% if positionen|length > 2 %} Bei
+{{ positionen|length }} Rebflächen sind {{ positionen|length - 1 }} Linien nötig; {{ linien }} {{ "ist" if linien == 1 else "sind" }} gezogen.{% endif %}
+Eine falsche Linie lässt sich zurücknehmen.</p></div>
+{% endif %}
+
+<svg id="karte" viewBox="0 0 {{ karte.breite }} {{ karte.hoehe }}" style="width:100%; max-width:820px; max-height:70vh; border:1px solid #ddd; background:#fafaf7; touch-action:manipulation; {{ 'cursor:crosshair' if not fertig }}"
+     role="img" aria-label="Flurstück {{ flurstueck }}">
+  {% for s in karte.flaechen %}<path d="{{ s.pfad }}" fill="{{ s.farbe }}" fill-opacity=".8" fill-rule="evenodd" stroke="#333" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+  {% endfor %}
+  {% for s in karte.flaechen %}<text x="{{ s.x }}" y="{{ s.y }}" font-size="{{ karte.schrift * 1.4 }}" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="{{ karte.schrift / 3 }}" paint-order="stroke" pointer-events="none">{{ s.text }}</text>
+  {% endfor %}
+  <line id="linie" stroke="#c00" stroke-width="2" vector-effect="non-scaling-stroke" visibility="hidden" pointer-events="none"/>
+  <circle id="punkt" r="{{ karte.schrift / 2 }}" fill="#c00" visibility="hidden" pointer-events="none"/>
+  <text id="seite1" font-size="{{ karte.schrift * 1.3 }}" text-anchor="middle" fill="#c00" stroke="#fff" stroke-width="{{ karte.schrift / 3 }}" paint-order="stroke" pointer-events="none"></text>
+  <text id="seite2" font-size="{{ karte.schrift * 1.3 }}" text-anchor="middle" fill="#c00" stroke="#fff" stroke-width="{{ karte.schrift / 3 }}" paint-order="stroke" pointer-events="none"></text>
+</svg>
+<p><small>Norden ist oben. {{ quellenangabe }}</small></p>
+
+{% if fertig %}
+<form method="post" action="{{ adresse }}">
+<div class="wrap"><table>
+  <tr><th>Stück</th><th class="zahl">Fläche (a)</th><th>gehört zur Rebfläche</th></tr>
+  {% for s in stuecke %}
+  <tr><td><span style="display:inline-block;width:1rem;height:.7rem;background:{{ s.farbe }}"></span> {{ s.text }}</td>
+      <td class="zahl">{{ ar(s.m2) }}</td>
+      <td><select name="stueck{{ s.nummer }}">{% for p in positionen %}
+        <option value="{{ p.position }}"{{ " selected" if p.position == s.position }}>{{ p.position }}: {{ p.sorte or "unbestockt" }} {{ p.pflanzjahr or "" }} (Anteil {{ ar(p.anteil_m2) }} a)</option>{% endfor %}</select>
+        {% if s.abweichung %}<span class="warn">weicht deutlich vom Anteil ab</span>{% endif %}</td></tr>
+  {% endfor %}
+</table></div>
+<p><button name="aktion" value="zuordnen">Zuordnung speichern</button></p>
+</form>
+<div class="schritte">
+  <form method="post" action="{{ adresse }}"><button class="still" name="aktion" value="zurueck">Letzte Linie zurücknehmen</button></form>
+  <form method="post" action="{{ adresse }}" onsubmit="return confirm('Alle Linien dieses Flurstücks verwerfen und von vorn beginnen?')">
+    <button class="still" name="aktion" value="zuruecksetzen">Von vorn beginnen</button></form>
+  {% if naechstes %}<a class="knopf" href="{{ naechstes }}">Weiter: Flurstück {{ naechstes_text }} teilen</a>{% endif %}
+  <a href="/kartei">Zurück zu den Rebflächen</a>
+</div>
+{% else %}
+<div class="wrap"><table>
+  <tr><th>Stück</th><th class="zahl">Fläche (a)</th></tr>
+  {% for s in stuecke %}
+  <tr><td><span style="display:inline-block;width:1rem;height:.7rem;background:{{ s.farbe }}"></span> {{ s.text }}</td>
+      <td class="zahl">{{ ar(s.m2) }}</td></tr>
+  {% endfor %}
+</table></div>
+<p id="vorschau" class="hinweis-box">Noch keine Linie: bitte zwei Punkte auf der Karte antippen.</p>
+<div class="schritte" id="schieber" hidden>
+  <span>Linie verschieben:</span>
+  <button type="button" class="still" data-schub="-1">◀ 1 m</button>
+  <button type="button" class="still" data-schub="-0.2">◀ 0,2 m</button>
+  <button type="button" class="still" data-schub="0.2">0,2 m ▶</button>
+  <button type="button" class="still" data-schub="1">1 m ▶</button>
+</div>
+{% if richtung %}<p><label><input type="checkbox" id="gleichlaufend" checked> gleichlaufend zur letzten Linie (dann genügt ein Punkt)</label></p>{% endif %}
+<div class="schritte">
+  <form method="post" action="{{ adresse }}" id="teilen">
+    <input type="hidden" name="x1"><input type="hidden" name="y1"><input type="hidden" name="x2"><input type="hidden" name="y2">
+    <button name="aktion" value="linie" id="knopf" disabled>Hier teilen</button>
+  </form>
+  <button type="button" class="still" id="neu">Linie neu ansetzen</button>
+  {% if linien %}
+  <form method="post" action="{{ adresse }}"><button class="still" name="aktion" value="zurueck">Letzte Linie zurücknehmen</button></form>
+  <form method="post" action="{{ adresse }}" onsubmit="return confirm('Alle bisher gezogenen Linien dieses Flurstücks verwerfen?')">
+    <button class="still" name="aktion" value="zuruecksetzen">Von vorn beginnen</button></form>
+  {% endif %}
+</div>
+<script>
+(function () {
+  var stuecke = {{ stuecke | map(attribute="ringe") | list | tojson }};
+  var soll = {{ sollwerte | tojson }};
+  var richtung = {{ richtung | tojson }};
+  var x0 = {{ karte.x0 | tojson }}, y1 = {{ karte.y1 | tojson }}, schrift = {{ karte.schrift | tojson }};
+  var svg = document.getElementById("karte"), linie = document.getElementById("linie"),
+      punkt = document.getElementById("punkt"), vorschau = document.getElementById("vorschau"),
+      formular = document.getElementById("teilen"), schieber = document.getElementById("schieber"),
+      seiten = [document.getElementById("seite1"), document.getElementById("seite2")],
+      haken = document.getElementById("gleichlaufend"), a = null, b = null;
+  function ort(ev) {  // Position des Zeigers in Metern (UTM)
+    var p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY;
+    p = p.matrixTransform(svg.getScreenCTM().inverse());
+    return [x0 + p.x, y1 - p.y];
+  }
+  function flaeche(r) {
+    var s = 0;
+    for (var i = 0; i < r.length; i++) { var q = r[(i + 1) % r.length]; s += r[i][0] * q[1] - q[0] * r[i][1]; }
+    return Math.abs(s) / 2;
+  }
+  function seite(p, u, v) { return (v[0] - u[0]) * (p[1] - u[1]) - (v[1] - u[1]) * (p[0] - u[0]); }
+  function halb(ring, u, v, vorzeichen) {  // der Teil des Rings auf einer Seite der Geraden
+    var aus = [];
+    for (var i = 0; i < ring.length; i++) {
+      var p = ring[i], q = ring[(i + 1) % ring.length];
+      var sp = seite(p, u, v) * vorzeichen, sq = seite(q, u, v) * vorzeichen;
+      if (sp >= 0) aus.push(p);
+      if ((sp > 0 && sq < 0) || (sp < 0 && sq > 0)) {
+        var t = sp / (sp - sq); aus.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]);
+      }
+    }
+    return aus.length > 2 ? flaeche(aus) : 0;
+  }
+  function innen(p, ring) {
+    var drin = false;
+    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      var xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+      if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) drin = !drin;
+    }
+    return drin;
+  }
+  function ar(m2) { return (m2 / 100).toFixed(2).replace(".", ","); }
+  function nahe(m2) {  // welche Rebfläche der Kartei diesem Teil am nächsten kommt
+    var beste = null;
+    soll.forEach(function (s) { if (!beste || Math.abs(s.m2 - m2) < Math.abs(beste.m2 - m2)) beste = s; });
+    return beste && Math.abs(beste.m2 - m2) < 0.25 * beste.m2 ? " (nahe " + beste.text + ": " + ar(beste.m2) + " a)" : "";
+  }
+  function zeige(u, v) {
+    linie.setAttribute("x1", u[0] - x0); linie.setAttribute("y1", y1 - u[1]);
+    linie.setAttribute("x2", v[0] - x0); linie.setAttribute("y2", y1 - v[1]);
+    linie.setAttribute("visibility", "visible");
+    var mitte = [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2], ziel = -1, texte = [], links = 0, rechts = 0;
+    stuecke.forEach(function (ringe, i) { if (ringe.some(function (r) { return innen(mitte, r); })) ziel = i; });
+    stuecke.forEach(function (ringe, i) {
+      if (ziel >= 0 && i !== ziel) return;
+      var l = 0, r = 0;
+      ringe.forEach(function (ring) { l += halb(ring, u, v, 1); r += halb(ring, u, v, -1); });
+      if (l > 1 && r > 1) { links += l; rechts += r;
+        texte.push("Stück " + (i + 1) + " wird zu " + ar(l) + " a" + nahe(l) + " und " + ar(r) + " a" + nahe(r)); }
+    });
+    vorschau.textContent = texte.length ? texte.join("; ") + "." : "Diese Linie trifft das Flurstück nicht.";
+    var dx = v[0] - u[0], dy = v[1] - u[1], n = Math.hypot(dx, dy) || 1, ab = schrift * 7;
+    [[links, 1], [rechts, -1]].forEach(function (paar, k) {
+      seiten[k].textContent = texte.length ? ar(paar[0]) + " a" : "";
+      seiten[k].setAttribute("x", mitte[0] - dy / n * ab * paar[1] - x0);
+      seiten[k].setAttribute("y", y1 - (mitte[1] + dx / n * ab * paar[1]));
+    });
+  }
+  function fertig() {
+    zeige(a, b);
+    formular.x1.value = a[0]; formular.y1.value = a[1]; formular.x2.value = b[0]; formular.y2.value = b[1];
+    document.getElementById("knopf").disabled = false; schieber.hidden = false;
+  }
+  svg.addEventListener("click", function (ev) {
+    if (a && b) return;
+    if (!a) {
+      a = ort(ev);
+      punkt.setAttribute("cx", a[0] - x0); punkt.setAttribute("cy", y1 - a[1]); punkt.setAttribute("visibility", "visible");
+      if (haken && haken.checked && richtung) { b = [a[0] + richtung[0], a[1] + richtung[1]]; fertig(); }
+      else vorschau.textContent = "Jetzt den zweiten Punkt antippen.";
+    } else { b = ort(ev); fertig(); }
+  });
+  svg.addEventListener("mousemove", function (ev) { if (a && !b) zeige(a, ort(ev)); });
+  document.querySelectorAll("button[data-schub]").forEach(function (knopf) {
+    knopf.addEventListener("click", function () {
+      if (!a || !b) return;
+      var dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy) || 1, s = parseFloat(knopf.dataset.schub);
+      // quer zur Linie verschieben; "▶" heißt nach Osten (oder bei einer Ost-West-Linie nach Norden)
+      var qx = dy / n, qy = -dx / n;
+      if (qx < 0 || (qx === 0 && qy < 0)) { qx = -qx; qy = -qy; }
+      a = [a[0] + qx * s, a[1] + qy * s]; b = [b[0] + qx * s, b[1] + qy * s];
+      punkt.setAttribute("cx", a[0] - x0); punkt.setAttribute("cy", y1 - a[1]);
+      fertig();
+    });
+  });
+  document.getElementById("neu").addEventListener("click", function () {
+    a = b = null; linie.setAttribute("visibility", "hidden"); punkt.setAttribute("visibility", "hidden");
+    seiten[0].textContent = seiten[1].textContent = "";
+    document.getElementById("knopf").disabled = true; schieber.hidden = true;
+    vorschau.textContent = "Noch keine Linie: bitte zwei Punkte auf der Karte antippen.";
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

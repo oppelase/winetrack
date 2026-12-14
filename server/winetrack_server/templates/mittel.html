@@ -85,11 +85,11 @@ Mittel, die nicht mehr verwendet werden, auf inaktiv setzen statt löschen, dami
       <th>Cu g/Einh.</th><th>Bio</th><th>Zulassung bis</th><th></th></tr>
   {% for x in liste %}
   <tr {% if not x.aktiv %}style="color:#999"{% endif %}><td>{{ x.name }}</td><td>{{ x.zulassungsnr }}</td>
-      <td>{% if x.grundaufwand_je_ha is not none %}{{ "%g"|format(x.grundaufwand_je_ha) }} {{ x.einheit }}/ha{% endif %}</td>
+      <td>{% if x.grundaufwand_je_ha is not none %}{{ x.grundaufwand_je_ha | komma }} {{ x.einheit }}/ha{% endif %}</td>
       <td>{{ faktoren_text(x.faktoren) }}</td>
       <td>{{ x.wartezeit_tage if x.wartezeit_tage is not none else "" }}</td>
       <td>{{ x.max_anwendungen if x.max_anwendungen is not none else "" }}</td>
-      <td>{{ "%g"|format(x.kupfer_g_je_einheit) if x.kupfer_g_je_einheit else "" }}</td>
+      <td>{{ x.kupfer_g_je_einheit | komma if x.kupfer_g_je_einheit else "" }}</td>
       <td>{{ "ja" if x.bio else "nein" }}</td>
       <td>{{ x.zulassung_bis | datum }}{% if hinweise[x.id] %}<br><span class="warn">{{ hinweise[x.id] }}</span>{% endif %}</td>
       <td><a href="/mittel?id={{ x.id }}">Bearbeiten</a>{% if bvl_anzahl and x.zulassungsnr %}<br><a href="/mittel?id={{ x.id }}&amp;suche={{ x.zulassungsnr|urlencode }}">BVL-Werte</a>{% endif %}</td></tr>

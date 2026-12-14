@@ -219,6 +219,13 @@ mit HTTPS-Einstellungen, sonst nichts. Lehnt Caddy beim Neuladen eine neue Adres
 läuft er mit der alten Konfiguration weiter, und `verwalten.py` nimmt die Datei wieder
 heraus.
 
+**Grenzen je Betrieb:** Jeder Betrieb darf höchstens 512 MB Arbeitsspeicher (768 MB mit
+Auslagerung), drei Viertel eines Prozessorkerns und 256 Prozesse belegen. So kann ein
+Betrieb, etwa mit vielen großen Uploads, den Server nicht für die anderen lahmlegen. Die
+Werte lassen sich in `mehrbetrieb/.env` ändern (`WINETRACK_SPEICHER`,
+`WINETRACK_SPEICHER_MIT_AUSLAGERUNG`, `WINETRACK_CPUS`) und gelten ab dem nächsten Start
+eines Betriebs.
+
 **Update für alle:** `git pull`, dann `python3 verwalten.py aktualisieren`. Das Image wird
 dabei nur einmal gebaut und dann jedem Betrieb zugewiesen, das spart Speicher.
 
@@ -315,8 +322,8 @@ Chef auf der Seite **Benutzer** an.
 
 | Rolle | darf |
 |---|---|
-| **Chef** | alles: Konten verwalten, Flächen importieren, Fahrer und Geräte ändern, neu auswerten, festschreiben |
-| **Büro** | Einsätze bearbeiten (festgeschriebene Tage nur der Chef), Pflanzenschutz erfassen, bestätigen und stornieren, Mittel und BBCH-Stand pflegen, alles ansehen und herunterladen |
+| **Chef** | alles: Konten verwalten, Flächen importieren, Fahrer und Geräte ändern, neu auswerten, festschreiben, Weinbaukartei einlesen, Flurstücke teilen, Pachtverträge |
+| **Büro** | Einsätze bearbeiten (festgeschriebene Tage nur der Chef), Pflanzenschutz erfassen, bestätigen und stornieren, Mittel und BBCH-Stand pflegen, alles ansehen und herunterladen, außer Pachtverträgen und Besitzform |
 
 **Ersteinrichtung:** Solange es kein Konto gibt, fragt die Anmeldeseite nach dem
 Zugangs-Token (`WINETRACK_ADMIN_TOKEN` aus der `.env`). Danach als Erstes das eigene
@@ -490,6 +497,56 @@ Der Export enthält Datum, Uhrzeit, Anwender, Schlag mit FLIK, Kultur mit EPPO-C
 Gesamtmenge. Das genaue Format für die elektronische Pflicht ab 2027 ist noch
 nicht festgelegt; der Export lässt sich anpassen, sobald es bekannt ist. Die
 Prüfungen sind eine Hilfe, verbindlich bleiben Gebrauchsanleitung und Zulassung.
+
+### Rebflächen (Schlagkartei)
+
+Unter **Rebflächen** stehen die Rebflächen des Betriebs, so wie sie in der
+gemeinschaftlichen Weinbaukartei geführt werden: je Flurstück Sorte, Pflanzjahr, Fläche und
+Besitzform. Die Schläge aus dem Flächenantrag bleiben daneben unverändert; Arbeitszeit
+und Pflanzenschutz werden weiter je Schlag gezählt.
+
+1. **Weinbaukartei einlesen** (Chef): die "Änderungsmeldung zur Fortführung der
+   gemeinschaftlichen Weinbaukartei" als PDF hochladen, so wie sie vom Weinbauinstitut
+   kommt (Baden-Württemberg; nicht eingescannt). Zuerst mit "nur Vorschau": Sie zeigt, wie
+   viele Rebflächen gelesen wurden und ob ihre Summe zur im Anschreiben genannten
+   bestockten Rebfläche passt. Lässt sich eine Zeile nicht sicher lesen, wird nichts
+   übernommen; weicht die Summe ab oder fehlen viele bisherige Rebflächen, verlangt das
+   Einlesen eine ausdrückliche Bestätigung. Gespeichert werden nur die gelesenen Zeilen, nicht die
+   Datei. Im nächsten Jahr die neue Meldung einlesen: Die Vorschau nennt, was neu ist,
+   sich geändert hat oder fehlt. Eigene Angaben bleiben, Entfallenes wird nur
+   gekennzeichnet.
+2. **Flurstücke:** Nach dem Einlesen holt der Server die Umrisse der Flurstücke aus dem
+   Liegenschaftskataster des Landes (LGL Baden-Württemberg, freie Daten, CC BY 4.0), nur
+   für die Flurstücke der Kartei. Dafür braucht der Server Zugang zum Internet (andere
+   Adresse: `WINETRACK_FLURSTUECK_QUELLE`). Die Karte
+   zeigt die Flurstücke nach Sorte eingefärbt, darunter gestrichelt die Schläge; jede
+   Rebfläche nennt den Schlag, in dem sie liegt.
+3. **Teilen** (Chef): Führt die Kartei auf einem Flurstück mehrere Rebflächen (verschiedene
+   Sorten oder Pflanzjahre), steht dort "teilen". Auf der Karte zwei Punkte anklicken,
+   zwischen denen die Grenze verläuft; schon beim Bewegen der Maus steht da, wie groß die
+   Teile würden, zum Vergleich mit den Flächen der Kartei. Bei drei Rebflächen sind zwei
+   Linien nötig; geteilt wird jeweils nur das Stück, in dem die Mitte der Linie liegt,
+   so geht auch eine Teilung quer zu einer früheren Linie. Die Linie lässt sich mit
+   Pfeilen in kleinen Schritten verschieben (auch auf dem Tablet) und gleichlaufend zur
+   vorigen ziehen. Die Stücke werden nach ihrer Größe zugeordnet; die Zuordnung lässt sich
+   ändern, die letzte Linie zurücknehmen. Ändern sich in einer neuen Kartei Sorte, Fläche
+   oder Zahl der Rebflächen eines Flurstücks, wird seine Teilung aufgehoben; die Vorschau
+   nennt die betroffenen Flurstücke.
+4. **Eigene Angaben** je Rebfläche (Chef): Name, Klon, Unterlage, Zeilenbreite,
+   Stockabstand, Erziehungsart, Bemerkung.
+5. **Pachtverträge** (nur Chef, auch die Besitzform sieht nur er): Verpächter mit
+   Anschrift, Telefon und E-Mail, Beginn, Ende, Kündigungsfrist, Pachtpreis, die
+   Flurstücke des Vertrags und der Vertrag als PDF (höchstens 15 MB). Die Datei liegt in
+   der Datenbank und ist damit in jeder Datensicherung enthalten. Ein halbes Jahr vor dem
+   Ende eines Vertrags erscheint ein Hinweis auf der Startseite. Pachtflächen der Kartei
+   ohne Vertrag listet die Seite eigens auf.
+
+Die Liste lässt sich durchsuchen, filtern und als CSV laden (`/kartei.csv`; Besitzform und
+Verpächter nur für den Chef).
+
+Noch nicht enthalten: die Auswertung der Arbeitszeit je Rebfläche und Sorte. Auf einem
+Server für mehrere Betriebe nennt der Vertrag zur Auftragsverarbeitung die Daten der
+Verpächter; nach diesem Update stimmt jeder Betrieb der neuen Fassung einmal zu.
 
 ### Schnittstelle
 

@@ -1,0 +1,48 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<p>{% if zurueck %}<a href="/kartei/flaeche?id={{ zurueck }}">◀ Zurück zur Rebfläche</a> · {% endif %}<a href="/pacht">◀ Pachtverträge</a></p>
+<h2>{{ "Pachtvertrag" if v.id else "Neuer Pachtvertrag" }}{% if v.verpaechter %} <small>{{ v.verpaechter }}</small>{% endif %}</h2>
+<form method="post" action="/pacht/vertrag?{% if v.id %}id={{ v.id }}&amp;{% endif %}{% if zurueck %}zurueck={{ zurueck }}{% endif %}" enctype="multipart/form-data"
+      onsubmit="return this.querySelector('input[name=flurstueck]:checked') || event.submitter.value !== 'speichern' || confirm('Es ist kein Flurstück angekreuzt. Den Vertrag trotzdem ohne Flurstück speichern?')">
+  <h3>Verpächter</h3>
+  <label>Name <input name="verpaechter" value="{{ v.verpaechter or '' }}" maxlength="300" list="verpaechter" required></label>
+  <datalist id="verpaechter">{% for n in verpaechter_namen %}<option value="{{ n }}">{% endfor %}</datalist>
+  <label>Anschrift <input name="anschrift" value="{{ v.anschrift or '' }}" maxlength="300" size="45"></label>
+  <label>Telefon <input name="telefon" value="{{ v.telefon or '' }}" maxlength="300"></label>
+  <label>E-Mail <input type="email" name="email" value="{{ v.email or '' }}" maxlength="300"></label>
+  <h3>Vertrag</h3>
+  <label>Beginn <input type="date" name="beginn" value="{{ v.beginn or '' }}"></label>
+  <label>Ende <input type="date" name="ende" value="{{ v.ende or '' }}"></label>
+  <label>Kündigungsfrist <input name="kuendigung" value="{{ v.kuendigung or '' }}" maxlength="300" placeholder="z. B. 12 Monate zum 11.11."></label>
+  <label>Pachtpreis <input name="pachtpreis" value="{{ v.pachtpreis or '' }}" maxlength="300" placeholder="z. B. 8 € je Ar und Jahr"></label>
+  <label>Bemerkung <input name="bemerkung" value="{{ v.bemerkung or '' }}" maxlength="2000" size="50"></label>
+  <p><small>Ohne Ende gilt der Vertrag als unbefristet; dann gibt es keinen Hinweis vor dem Ablauf. Der Hinweis erscheint
+  ein halbes Jahr vor dem Ende. Ist die Kündigungsfrist länger, den Termin bitte selbst vormerken.</small></p>
+  <h3>Vertrag als Datei</h3>
+  {% if v.datei_name %}<p>Hinterlegt: <a href="/pacht/datei?id={{ v.id }}">{{ v.datei_name }}</a>
+    <small>({{ "%.1f"|format(v.datei_groesse / 1048576) | replace(".", ",") }} MB)</small>
+    <label><input type="checkbox" name="datei_loeschen" value="ja"> Datei entfernen</label></p>{% endif %}
+  <label>{{ "Andere Datei hochladen" if v.datei_name else "PDF hochladen" }} <input type="file" name="datei" accept="application/pdf,.pdf"></label>
+  <small>Nur PDF, höchstens 15 MB. Die Datei liegt in der Datenbank und ist damit in jeder Datensicherung enthalten.</small>
+  <h3>Flurstücke dieses Vertrags</h3>
+  {% macro zeile(e) %}
+  <label style="display:block"><input type="checkbox" name="flurstueck" value="{{ e.wert }}"{{ " checked" if e.wert in gewaehlt }}>
+    {{ e.flurstueck }} <small>{{ e.ort }}, {{ ar(e.kataster_m2) }} a{% if e.sorten %}, {{ e.sorten|join(", ") }}{% endif %}{% if e.andere %}
+    · <span class="warn">schon im Vertrag mit {{ e.andere | join(", ") }}</span>{% endif %}</small></label>
+  {% endmacro %}
+  {% for e in flurstuecke if e.besitzform == 2 or e.wert in gewaehlt %}{{ zeile(e) }}
+  {% else %}<p><small>In der Kartei steht kein gepachtetes Flurstück.</small></p>{% endfor %}
+  {% if flurstuecke | rejectattr("besitzform", "equalto", 2) | list %}
+  <details><summary>Weitere Flurstücke (laut Kartei nicht gepachtet)</summary>
+  {% for e in flurstuecke if e.besitzform != 2 and e.wert not in gewaehlt %}{{ zeile(e) }}{% endfor %}
+  </details>{% endif %}
+  {% if not flurstuecke %}<p><small>Noch keine Flurstücke: zuerst unter „Rebflächen“ die Weinbaukartei einlesen.</small></p>{% endif %}
+  <p><button name="aktion" value="speichern">Vertrag speichern</button></p>
+</form>
+{% if v.id %}
+<form method="post" action="/pacht/vertrag?id={{ v.id }}" enctype="multipart/form-data" style="margin-top:2.5rem"
+      onsubmit="return confirm('Diesen Pachtvertrag mit seiner Datei löschen? In älteren Datensicherungen bleibt er, bis diese ablaufen.')">
+  <input type="hidden" name="verpaechter" value="x">
+  <button class="still" name="aktion" value="loeschen">Vertrag löschen</button></form>
+{% endif %}
+{% endblock %}

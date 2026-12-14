@@ -13,6 +13,7 @@ from .auswertung import Parameter
 from .avv import AvvAngaben
 from .bvl import QUELLE as BVL_QUELLE
 from .dienste import Einstellungen
+from .flurstuecke import QUELLE as FLURSTUECK_QUELLE
 from .pflanzenschutz import BETRIEBSARTEN
 
 _NAME = re.compile(r"[A-Za-z0-9_-]{1,40}")
@@ -104,6 +105,7 @@ def einstellungen_aus_umgebung(umgebung: dict[str, str] | None = None) -> Einste
         parameter=lies_parameter(env),
         bvl_quelle=env.get("WINETRACK_BVL_QUELLE", "").strip() or BVL_QUELLE,
         avv=lies_avv(env),
+        flurstueck_quelle=env.get("WINETRACK_FLURSTUECK_QUELLE", "").strip() or FLURSTUECK_QUELLE,
     )
 
 

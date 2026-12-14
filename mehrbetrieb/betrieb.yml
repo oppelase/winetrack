@@ -8,6 +8,12 @@ services:
     image: winetrack-server:${BETRIEB}
     restart: unless-stopped
     env_file: betriebe/${BETRIEB:?nur ueber verwalten.py starten}/.env
+    # Grenzen je Betrieb, damit einer den gemeinsamen Server nicht für alle lahmlegt
+    # (Werte in .env änderbar). Im Leerlauf braucht ein Betrieb unter 100 MB.
+    mem_limit: ${WINETRACK_SPEICHER:-512m}
+    memswap_limit: ${WINETRACK_SPEICHER_MIT_AUSLAGERUNG:-768m}
+    cpus: ${WINETRACK_CPUS:-0.75}
+    pids_limit: 256
     expose:
       - "8080"
     volumes:

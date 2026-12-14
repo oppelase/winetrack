@@ -7,6 +7,10 @@
   <a href="/api/v1/einsaetze.csv?von={{ von }}&amp;bis={{ bis }}">Als CSV laden</a>
 </form>
 
+{% if pacht_hinweise %}<p class="hinweis-box">{% for v in pacht_hinweise %}
+Pachtvertrag mit <b>{{ v.verpaechter }}</b> {{ "ist am" if v.abgelaufen else "endet am" }} {{ v.ende | datum }}{{ " abgelaufen" if v.abgelaufen }}.
+<a href="/pacht/vertrag?id={{ v.id }}">Ansehen</a><br>{% endfor %}</p>{% endif %}
+
 {% if neue_daten %}
 <div class="hinweis-box">
   <p><b>Für von Hand korrigierte Tage sind noch Daten eingegangen.</b> Sie sind gespeichert, aber nicht
@@ -96,7 +100,7 @@ Hinweise: <b>ohne_geraet</b> = kein Geräte-Beacon erkannt (Batterie prüfen), <
       <th class="zahl">Strecke (km)</th><th>Fahrer</th></tr>
   {% for s in fahrt_summen %}
   <tr><td>{{ s.tag | datum }}</td><td>{{ s.device }}</td><td class="zahl">{{ s.anzahl }}</td>
-      <td class="zahl">{{ stunden(s.fahrzeit_s) }}</td><td class="zahl">{{ "%.1f"|format(s.strecke_m / 1000) }}</td>
+      <td class="zahl">{{ stunden(s.fahrzeit_s) }}</td><td class="zahl">{{ (s.strecke_m / 1000) | komma(1) }}</td>
       <td>{{ s.fahrer|sort|join(", ") }}</td></tr>
   {% else %}<tr><td colspan="6">Keine Fahrten im Zeitraum.</td></tr>{% endfor %}
 </table></div>
@@ -120,7 +124,7 @@ dann ohne Haken importieren. Nach dem Import werden alle Tage neu ausgewertet.</
   <tr><th>Jahr</th><th>Kennung</th><th>Name</th><th class="zahl">Fläche (ha)</th></tr>
   {% for s in schlaege %}
   <tr><td>{{ s.antragsjahr }}</td><td>{{ s.kennung }}</td><td>{{ s.name }}</td>
-      <td class="zahl">{{ "%.2f"|format(s.flaeche_ha) }}</td></tr>
+      <td class="zahl">{{ s.flaeche_ha | komma(2) }}</td></tr>
   {% endfor %}
 </table></div>
 {% endblock %}

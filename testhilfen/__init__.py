@@ -150,7 +150,8 @@ SCHLUESSEL = {"schlepper1": "geheimer-schluessel-0001", "schlepper2": "geheimer-
 def starte_server(daten: Path, betriebsart: str = "konventionell",
                   sicherung: Path | None = None, zugangs_token: str = ADMIN,
                   bvl_quelle: str | None = None, avv=None,
-                  geraete: dict[str, str] | None = None, **parameter):
+                  geraete: dict[str, str] | None = None,
+                  flurstueck_quelle: str | None = None, **parameter):
     """Startet den echten Server (uvicorn) auf einem freien Port."""
     import uvicorn
 
@@ -166,6 +167,8 @@ def starte_server(daten: Path, betriebsart: str = "konventionell",
         # ohne Angabe ins Leere: Tests rufen nie das echte BVL-Verzeichnis ab
         bvl_quelle=bvl_quelle or "http://127.0.0.1:9/",
         avv=avv,
+        # ebenso das Kataster: ohne Angabe ins Leere
+        flurstueck_quelle=flurstueck_quelle or "http://127.0.0.1:9/",
     )
     port = freier_port()
     server = uvicorn.Server(uvicorn.Config(
@@ -196,3 +199,90 @@ def warte_auf_auswertung(url: str, frist_s: float = 30.0) -> None:
             return
         time.sleep(0.05)
     raise TimeoutError("Die Auswertung im Hintergrund wurde nicht fertig")
+
+
+# ------------------------------------------------------------ Schlagkartei
+
+def kartei_pdf(zeilen: list[str], jahr: int = 2026, bestockt: str | None = None) -> bytes:
+    """Eine kleine PDF-Datei mit echtem Text, aufgebaut wie die Weinbaukartei.
+
+    ``zeilen``: die Zeilen der Rebflächen. ``bestockt``: die im Anschreiben genannte
+    bestockte Rebfläche, z. B. "0 ha 30 a 00 qm".
+    """
+    text = [f"Aenderungsmeldung zur Fortfuehrung der gemeinschaftlichen Weinbaukartei {jahr}."]
+    if bestockt:
+        text.append(f"- eine bestockte Rebfläche von {bestockt}")
+    text += zeilen
+
+    def roh(zeile: str) -> bytes:
+        return (zeile.encode("cp1252").replace(b"\\", b"\\\\").replace(b"(", b"\\(")
+                .replace(b")", b"\\)"))
+
+    inhalt = b"BT /F1 9 Tf 40 800 Td 12 TL\n" + b"".join(
+        b"(" + roh(z) + b") Tj T*\n" for z in text) + b"ET"
+    objekte = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R "
+        b"/Resources << /Font << /F1 4 0 R >> >> >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        b"<< /Length " + str(len(inhalt)).encode() + b" >>\nstream\n" + inhalt + b"\nendstream",
+    ]
+    pdf = b"%PDF-1.4\n"
+    stellen = []
+    for nummer, objekt in enumerate(objekte, 1):
+        stellen.append(len(pdf))
+        pdf += str(nummer).encode() + b" 0 obj\n" + objekt + b"\nendobj\n"
+    xref = len(pdf)
+    pdf += b"xref\n0 " + str(len(objekte) + 1).encode() + b"\n0000000000 65535 f \n"
+    pdf += b"".join(f"{s:010d} 00000 n \n".encode() for s in stellen)
+    pdf += (b"trailer\n<< /Size " + str(len(objekte) + 1).encode() + b" /Root 1 0 R >>\n"
+            b"startxref\n" + str(xref).encode() + b"\n%%EOF\n")
+    return pdf
+
+
+@contextmanager
+def starte_kataster(flurstuecke: dict[tuple[int, int, int], list[tuple[float, float]]]):
+    """Ersatz für das Kataster des LGL: liefert die Umrisse der angegebenen Flurstücke.
+
+    Schlüssel: (Gemarkungsnummer, Zähler, Nenner), Wert: Ecken in UTM. Die Liste
+    ``anfragen`` am zurückgegebenen Objekt zählt die Abrufe mit.
+    """
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from urllib.parse import parse_qs, urlparse
+
+    anfragen: list[tuple[int, int, int]] = []
+
+    class Behandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+            schluessel = (int(q["gemarkung_id"]), int(q["zaehler"]), int(q["nenner"]))
+            anfragen.append(schluessel)
+            ring = flurstuecke.get(schluessel)
+            merkmale = [] if ring is None else [{
+                "type": "Feature",
+                "properties": {
+                    "flurstueckskennzeichen": f"08{schluessel[0]:04d}000{schluessel[1]:05d}"
+                                              f"{schluessel[2]:04d}00",
+                    "gemarkung_id": schluessel[0], "gemarkung_name": "Musterdorf",
+                    "gemeinde_name": "Musterdorf", "flurnummer": 0, "zaehler": schluessel[1],
+                    "nenner": schluessel[2], "amtliche_flaeche": 1234},
+                "geometry": {"type": "Polygon",
+                             "coordinates": [[list(p) for p in [*ring, ring[0]]]]}}]
+            antwort = json.dumps({"type": "FeatureCollection", "features": merkmale}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/geo+json")
+            self.send_header("Content-Length", str(len(antwort)))
+            self.end_headers()
+            self.wfile.write(antwort)
+
+        def log_message(self, *a):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Behandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield type("Kataster", (), {"url": f"http://127.0.0.1:{server.server_port}/items",
+                                    "anfragen": anfragen})()
+    finally:
+        server.shutdown()

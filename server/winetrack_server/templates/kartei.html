@@ -1,0 +1,219 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+{% if laedt %}<script>setTimeout(function () { location.replace("/kartei"); }, 5000);</script>{% endif %}
+<h2>Rebflächen</h2>
+<p><small>Die Rebflächen des Betriebs, so wie sie in der Weinbaukartei stehen: je Flurstück die Sorte, das Pflanzjahr
+und die Fläche. Dazu kommen die eigenen Angaben (Name, Klon, Unterlage, Zeilenbreite …). Die Schläge aus dem
+Flächenantrag bleiben, wie sie sind; Pflanzenschutz und Arbeitszeit laufen weiter je Schlag.</small></p>
+<p class="unternav"><a href="#liste">Liste</a> · <a href="#sorten">Sorten</a>
+{% if flaechen %} · <a href="/kartei.csv">Als CSV laden</a>{% endif %}
+{% if ich.chef %} · <a href="/pacht">Pachtverträge</a> · <a href="#einlesen">Weinbaukartei einlesen</a>{% endif %}</p>
+
+{% if ich.chef and pacht_hinweise %}<p class="hinweis-box">{% for v in pacht_hinweise %}
+Pachtvertrag mit <b>{{ v.verpaechter }}</b> {{ "ist am" if v.abgelaufen else "endet am" }} {{ v.ende | datum }}{{ " abgelaufen" if v.abgelaufen }}{% if v.kuendigung %} (Kündigungsfrist: {{ v.kuendigung }}){% endif %}.
+<a href="/pacht/vertrag?id={{ v.id }}">Ansehen</a><br>{% endfor %}</p>{% endif %}
+
+{% if vorschau %}
+<div class="hinweis-box" id="vorschau">
+  <p><b>Vorschau, noch nichts übernommen.</b> Weinbaukartei {{ vorschau.jahr or "" }}: {{ vorschau.zeilen }} Rebflächen,
+  bestockt {{ hektar(vorschau.bestockt_m2) }} ha{% if vorschau.summe_stimmt %}
+  (stimmt mit der im Anschreiben genannten Rebfläche überein){% endif %}.</p>
+  {% for w in vorschau.warnungen %}<p class="warn">Achtung: {{ w }}</p>{% endfor %}
+  <p>{{ vorschau.neu|length }} neu, {{ vorschau.geaendert|length }} geändert, {{ vorschau.entfallen|length }} nicht mehr
+  enthalten, {{ vorschau.unveraendert }} unverändert.</p>
+  {% if vorschau.neu %}<p><b>Neu:</b> {% for e in vorschau.neu[:40] %}{{ e.flurstueck }}{% if e.position > 1 %} (Pos. {{ e.position }}){% endif %}
+  {{ e.sorte or "unbestockt" }}{{ ", " if not loop.last }}{% endfor %}{% if vorschau.neu|length > 40 %} und {{ vorschau.neu|length - 40 }} weitere{% endif %}</p>{% endif %}
+  {% if vorschau.geaendert %}<p><b>Geändert:</b></p><ul>{% for e in vorschau.geaendert[:40] %}
+    <li>{{ e.flurstueck }}{% if e.position > 1 %} (Pos. {{ e.position }}){% endif %} {{ e.sorte or "unbestockt" }}:
+    {% if "sorte" in e.felder %}Sorte bisher {{ e.sorte_bisher or "unbestockt" }}{{ ", " if e.felder|length > 1 }}{% endif %}{{ e.klartext | replace("Sorte, ", "") | replace("Sorte", "") }}{% if not e.felder %}steht wieder in der Kartei{% endif %}
+    {% if "sorte" in e.felder and e.eigene_angaben %}<span class="warn">– eigene Angaben (Klon, Unterlage …) bitte danach prüfen</span>{% endif %}</li>
+  {% endfor %}</ul>{% if vorschau.geaendert|length > 40 %}<p>und {{ vorschau.geaendert|length - 40 }} weitere</p>{% endif %}{% endif %}
+  {% if vorschau.entfallen %}<p><b>Nicht mehr enthalten:</b> {% for e in vorschau.entfallen[:40] %}{{ e.flurstueck }}{% if e.position > 1 %} (Pos. {{ e.position }}){% endif %}
+  {{ e.sorte or "unbestockt" }}{{ ", " if not loop.last }}{% endfor %}{% if vorschau.entfallen|length > 40 %} und {{ vorschau.entfallen|length - 40 }} weitere{% endif %}</p>{% endif %}
+  {% if vorschau.teilung_entfaellt %}<p class="warn">Achtung: Bei Flurstück {{ vorschau.teilung_entfaellt | join(", ") }} ändert sich
+  die Kartei. Die Teilung auf der Karte wird dort aufgehoben und muss neu gezogen werden.</p>{% endif %}
+  <form method="post" action="/kartei" enctype="multipart/form-data">
+    <p><b>Passt alles?</b> Dann hier dieselbe Datei noch einmal auswählen und übernehmen.</p>
+    <label>Dieselbe PDF-Datei <input type="file" name="datei" accept="application/pdf,.pdf" required></label>
+    {% if vorschau.warnungen %}<label><input type="checkbox" name="bestaetigt" value="ja" required> trotz Warnung übernehmen</label>{% endif %}
+    <button name="aktion" value="einlesen">Diese Kartei jetzt übernehmen</button>
+  </form>
+</div>
+{% endif %}
+
+{% if not flaechen %}
+<p class="hinweis-box">Noch keine Rebflächen. {% if ich.chef %}Bitte unten die Weinbaukartei einlesen.{% else %}Die
+Weinbaukartei liest ein Konto mit der Rolle Chef ein.{% endif %}</p>
+{% else %}
+<p>Stand: Weinbaukartei {{ jahr or "" }} · bestockte Rebfläche <b>{{ hektar(bestockt_m2) }} ha</b>
+{% if ich.chef %} · davon gepachtet {{ hektar(pacht_m2) }} ha{% endif %}</p>
+
+{% if laedt or stand.geladen < stand.gesamt %}
+<p class="hinweis-box">Umrisse der Flurstücke: {{ stand.geladen }} von {{ stand.gesamt }} geladen{% if laedt %}. Das Laden
+läuft noch; die Seite aktualisiert sich von selbst{% elif stand.fehler %}. {{ stand.fehler }} ließen sich nicht laden
+(Grund in der Liste unten){% endif %}.
+{% if ich.chef and not laedt %}</p><form method="post" action="/kartei" enctype="multipart/form-data">
+<button name="aktion" value="flurstuecke">Noch einmal versuchen</button></form><p>{% endif %}</p>
+{% endif %}
+{% if zu_teilen %}<p class="hinweis-box">{{ zu_teilen }} Flurstück{{ "e haben" if zu_teilen != 1 else " hat" }} in der Kartei
+mehrere Rebflächen (verschiedene Sorten oder Pflanzjahre) und {{ "sind" if zu_teilen != 1 else "ist" }} auf der Karte noch
+nicht geteilt. Auf der Karte sind sie gestreift, in der Liste unten steht dort „teilen“
+(<a href="#liste" data-filter="teilen">nur diese zeigen</a>).</p>{% endif %}
+
+{% for k in karten %}
+<h3>{{ k.name }}</h3>
+<p class="kartenknoepfe"><button type="button" class="still" data-karte="{{ loop.index0 }}" data-zoom="0.6">+ größer</button>
+  <button type="button" class="still" data-karte="{{ loop.index0 }}" data-zoom="1.6">− kleiner</button>
+  <button type="button" class="still" data-karte="{{ loop.index0 }}" data-zoom="0">Alles zeigen</button></p>
+<svg class="flurkarte" viewBox="0 0 {{ k.breite }} {{ k.hoehe }}" role="img" aria-label="Flurstücke in {{ k.name }}">
+  <defs><pattern id="gemischt{{ loop.index0 }}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+    <rect width="6" height="6" fill="#e9e4d2"/><rect width="3" height="6" fill="#b9b29a"/></pattern></defs>
+  {% for u in k.umrisse %}<path d="{{ u }}" fill="#eef1e4" fill-rule="evenodd" stroke="#9aa77a" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none"/>
+  {% endfor %}
+  {% set muster = "url(#gemischt" ~ loop.index0 ~ ")" %}
+  {% for f in k.flaechen %}<a href="{{ f.verweis }}"><path d="{{ f.pfad }}" fill="{{ f.farbe or muster }}" fill-opacity=".85" fill-rule="evenodd" stroke="#333" stroke-width="1" vector-effect="non-scaling-stroke"><title>{{ f.titel }}</title></path></a>
+  {% endfor %}
+  {% for f in k.flaechen %}<text x="{{ f.x }}" y="{{ f.y }}" font-size="{{ k.schrift }}" text-anchor="middle" fill="#111" stroke="#fff" stroke-width="{{ k.schrift / 5 }}" paint-order="stroke" pointer-events="none">{{ f.text }}</text>
+  {% endfor %}
+</svg>
+<p class="legende">{% for sorte, farbe in k.legende %}<span><i style="background:{{ farbe }}"></i>{{ sorte }}</span>{% endfor %}
+  <span><i style="background:#cfcabb"></i>unbestockt</span><span><i class="gestreift"></i>noch zu teilen</span></p>
+{% endfor %}
+{% if karten %}<p><small>Gestrichelt: die Schläge aus dem Flächenantrag. Norden ist oben. Mit „+ größer“ und „− kleiner“
+vergrößern (am PC auch mit Strg und Mausrad), mit dem Finger oder gedrückter Maustaste verschieben. Antippen öffnet das
+Flurstück. {{ quellenangabe }}</small></p>
+<script>
+// Karten vergrößern (Knöpfe, Strg + Mausrad) und verschieben (ziehen)
+document.querySelectorAll("svg.flurkarte").forEach(function (svg, nummer) {
+  var anfang = svg.getAttribute("viewBox").split(" ").map(Number), zug = null, bewegt = false;
+  // Den Ausschnitt an die Form der Karte auf dem Bildschirm anpassen: Liegen die Flurstücke
+  // weit auseinander, bliebe sonst (vor allem auf dem Handy) nur ein schmaler Streifen.
+  (function () {
+    var kasten = svg.getBoundingClientRect(), form = kasten.width / Math.max(kasten.height, 1), b = anfang[2], h = anfang[3];
+    if (b / h > form) { anfang[1] -= (b / form - h) / 2; anfang[3] = b / form; }
+    else { anfang[0] -= (h * form - b) / 2; anfang[2] = h * form; }
+  })();
+  var vb = anfang.slice();
+  var texte = Array.prototype.map.call(svg.querySelectorAll("text"), function (t) {
+    return [t, parseFloat(t.getAttribute("font-size")), parseFloat(t.getAttribute("stroke-width"))]; });
+  function setze() {
+    svg.setAttribute("viewBox", vb.join(" "));
+    var f = vb[2] / anfang[2];  // die Beschriftung bleibt auf dem Bildschirm gleich groß
+    texte.forEach(function (t) { t[0].setAttribute("font-size", t[1] * f); t[0].setAttribute("stroke-width", t[2] * f); });
+    // erst wenn vergrößert ist, verschiebt ein Finger die Karte; sonst rollt er die Seite
+    svg.style.touchAction = f < 0.98 ? "none" : "pan-y";
+  }
+  function ort(ev) { var p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY;
+                     return p.matrixTransform(svg.getScreenCTM().inverse()); }
+  function zoom(f, x, y) {
+    if (!f || vb[2] * f > anfang[2]) { vb = anfang.slice(); setze(); return; }
+    if (vb[2] * f < 15) return;
+    vb = [x - (x - vb[0]) * f, y - (y - vb[1]) * f, vb[2] * f, vb[3] * f]; setze();
+  }
+  // Wo die meisten Flurstücke liegen: dorthin führt das erste Vergrößern, nicht in die leere Mitte
+  function mittlerer(werte) { werte.sort(function (a, b) { return a - b; }); return werte[Math.floor(werte.length / 2)]; }
+  var schwerpunkt = texte.length ? [mittlerer(texte.map(function (t) { return parseFloat(t[0].getAttribute("x")); })),
+                                    mittlerer(texte.map(function (t) { return parseFloat(t[0].getAttribute("y")); }))] : null;
+  document.querySelectorAll('button[data-karte="' + nummer + '"]').forEach(function (knopf) {
+    knopf.addEventListener("click", function () {
+      var f = parseFloat(knopf.dataset.zoom);
+      if (f && f < 1 && schwerpunkt && vb[2] >= anfang[2] * 0.98) {
+        vb = [schwerpunkt[0] - anfang[2] * f / 2, schwerpunkt[1] - anfang[3] * f / 2, anfang[2] * f, anfang[3] * f];
+        setze(); return;
+      }
+      zoom(f, vb[0] + vb[2] / 2, vb[1] + vb[3] / 2); });
+  });
+  svg.addEventListener("wheel", function (ev) {
+    if (!ev.ctrlKey) return;  // ohne Strg rollt das Mausrad weiter die Seite
+    ev.preventDefault(); var p = ort(ev); zoom(ev.deltaY < 0 ? 0.8 : 1.25, p.x, p.y);
+  }, { passive: false });
+  svg.addEventListener("pointerdown", function (ev) { zug = ort(ev); bewegt = false; });
+  svg.addEventListener("pointermove", function (ev) {
+    if (!zug || vb[2] >= anfang[2] * 0.98) return;
+    var p = ort(ev), dx = p.x - zug.x, dy = p.y - zug.y;
+    if (Math.abs(dx) + Math.abs(dy) > vb[2] / 100) bewegt = true;
+    if (bewegt) { vb[0] -= dx; vb[1] -= dy; setze(); }
+  });
+  window.addEventListener("pointerup", function () { zug = null; });
+  window.addEventListener("pointercancel", function () { zug = null; });
+  svg.addEventListener("click", function (ev) { if (bewegt) { ev.preventDefault(); bewegt = false; } }, true);
+  setze();
+});
+</script>{% endif %}
+
+<h3 id="sorten">Sorten</h3>
+<div class="wrap"><table>
+  <tr><th></th><th>Sorte</th><th class="zahl">Fläche (ha)</th><th class="zahl">Anteil</th><th class="zahl">Rebflächen</th></tr>
+  {% for s in sorten %}
+  <tr><td><span style="display:inline-block;width:1.2rem;height:.7rem;background:{{ s.farbe }}"></span></td>
+      <td><a href="#liste" data-suche="{{ s.sorte }}">{{ s.sorte }}</a></td><td class="zahl">{{ hektar(s.m2) }}</td>
+      <td class="zahl">{{ "%.0f"|format(s.m2 / bestockt_m2 * 100) if bestockt_m2 else 0 }} %</td><td class="zahl">{{ s.anzahl }}</td></tr>
+  {% endfor %}
+</table></div>
+
+<h3 id="liste">Liste der Rebflächen</h3>
+<p><label>Suchen <input type="search" id="suche" placeholder="Flurstück, Lage, Sorte, Name …" size="30"></label>
+  <small>Zeigen: <a href="#liste" data-filter="">alle</a> · <a href="#liste" data-filter="bestockt">bestockt</a> ·
+  <a href="#liste" data-filter="unbestockt">unbestockt</a>{% if ich.chef %} · <a href="#liste" data-filter="pacht">gepachtet</a>{% endif %} ·
+  <a href="#liste" data-filter="teilen">noch zu teilen</a></small>
+  <small id="treffer"></small></p>
+<div class="wrap"><table id="rebflaechen">
+  <tr><th>Flurstück</th><th>Lage</th><th>Name</th><th>Sorte</th><th>Pflanzjahr</th><th class="zahl">Fläche (Ar)</th>
+      {% if ich.chef %}<th>Besitz</th>{% endif %}<th>Schlag</th><th>Hinweise</th><th></th></tr>
+  {% for r in flaechen %}
+  <tr id="r{{ r.id }}" data-art="{{ 'bestockt' if r.sorte else 'unbestockt' }}{{ ' teilen' if r.zu_teilen }}{{ ' pacht' if ich.chef and r.besitzform == 2 }}" data-m2="{{ r.netto_m2 if r.in_kartei else 0 }}"{% if not r.in_kartei %} style="opacity:.55"{% endif %}>
+      <td class="s-flst"><a href="/kartei/flaeche?id={{ r.id }}">{{ r.flurstueck }}</a>{% if r.mehrere %} <small title="laufende Nummer der Rebfläche auf diesem Flurstück, wie in der Weinbaukartei">Pos. {{ r.position }}</small>{% endif %}</td>
+      <td class="s-lage">{{ r.ort }}</td><td class="s-name">{{ r.name }}</td>
+      <td class="s-sorte">{% if r.sorte %}<span style="display:inline-block;width:.8rem;height:.6rem;background:{{ r.farbe }}"></span> {{ r.sorte }}{% else %}<small>unbestockt</small>{% endif %}</td>
+      <td class="s-jahr">{{ r.pflanzjahr or "" }}</td><td class="zahl s-flaeche">{{ ar(r.netto_m2) }}</td>
+      {% if ich.chef %}<td class="s-besitz">{{ besitzformen.get(r.besitzform, "") }}{% if r.besitzform == 2 %}<br><small>{% for v in r.vertraege %}<a href="/pacht/vertrag?id={{ v.id }}">{{ v.verpaechter }}</a>{% if v.ende %}, bis {{ v.ende | datum }}{% endif %}{{ "; " if not loop.last }}{% else %}<a href="/pacht/vertrag?flurstueck={{ r.gemarkung_nr }}-{{ r.flur }}-{{ r.zaehler }}-{{ r.nenner }}">Vertrag fehlt</a>{% endfor %}</small>{% endif %}</td>{% endif %}
+      <td class="s-schlag">{{ r.schlag }}</td>
+      <td class="s-hinweis"><small>{% if not r.in_kartei %}nicht mehr in der Kartei. {% endif %}
+        {% if r.rodungsdatum and not r.sorte %}gerodet {{ r.rodungsdatum | datum }}. {% endif %}
+        {% if r.pflanzrecht_bis %}Pflanzrecht bis {{ r.pflanzrecht_bis | datum }}. {% endif %}
+        {% if r.ohne_pflanzrecht %}ohne Pflanzrecht. {% endif %}
+        {% if not r.umriss %}<span class="warn">kein Umriss{% if r.flurstueck_fehler %}: {{ r.flurstueck_fehler }}{% endif %}</span>{% endif %}
+        {% if r.zu_teilen %}{% if ich.chef %}<a href="{{ r.teilen }}">teilen</a>{% else %}noch zu teilen{% endif %}{% endif %}</small></td>
+      <td class="s-oeffnen"><a href="/kartei/flaeche?id={{ r.id }}">Öffnen</a></td></tr>
+  {% endfor %}
+  <tr class="summe"><th colspan="5">Summe der gezeigten Rebflächen</th><th class="zahl" id="summe">{{ ar(netto_m2) }}</th><th colspan="{{ 4 if ich.chef else 3 }}"></th></tr>
+</table></div>
+<script>
+// Suchen und Filtern der Liste, ohne die Seite neu zu laden
+(function () {
+  var feld = document.getElementById("suche"), art = "",
+      zeilen = Array.prototype.slice.call(document.querySelectorAll("#rebflaechen tr[data-art]"));
+  function zeige() {
+    var text = feld.value.trim().toLowerCase(), m2 = 0, n = 0;
+    zeilen.forEach(function (z) {
+      var passt = (!text || z.textContent.toLowerCase().indexOf(text) >= 0) &&
+                  (!art || (" " + z.dataset.art + " ").indexOf(" " + art + " ") >= 0);
+      z.hidden = !passt;
+      if (passt) { n += 1; m2 += parseFloat(z.dataset.m2); }
+    });
+    document.getElementById("summe").textContent = (m2 / 100).toFixed(2).replace(".", ",");
+    document.getElementById("treffer").textContent = n < zeilen.length ? n + " von " + zeilen.length + " Rebflächen" : "";
+  }
+  feld.addEventListener("input", zeige);
+  document.querySelectorAll("a[data-filter]").forEach(function (a) {
+    a.addEventListener("click", function () { art = a.dataset.filter; feld.value = ""; zeige(); }); });
+  document.querySelectorAll("a[data-suche]").forEach(function (a) {
+    a.addEventListener("click", function () { art = ""; feld.value = a.dataset.suche; zeige(); }); });
+})();
+</script>
+{% endif %}
+
+{% if ich.chef %}
+<h3 id="einlesen">Weinbaukartei einlesen</h3>
+<form method="post" action="/kartei" enctype="multipart/form-data">
+  <label>Änderungsmeldung zur Weinbaukartei (PDF) <input type="file" name="datei" accept="application/pdf,.pdf" required></label>
+  <label><input type="checkbox" name="vorschau" value="ja" checked> nur Vorschau</label>
+  <label><input type="checkbox" name="bestaetigt" value="ja"> trotz Warnung übernehmen</label>
+  <button name="aktion" value="einlesen">Einlesen</button>
+  <small>Die PDF-Datei, wie sie vom Weinbauinstitut kommt (nicht eingescannt). Gespeichert werden nur die gelesenen
+  Zeilen, nicht die Datei. Eigene Angaben bleiben beim erneuten Einlesen erhalten. Teilungen bleiben, solange sich auf
+  dem Flurstück an den Rebflächen nichts ändert; die Vorschau nennt die betroffenen Flurstücke. Was in der neuen Kartei
+  fehlt, wird gekennzeichnet, nicht gelöscht.</small>
+</form>
+{% endif %}
+{% endblock %}

@@ -70,9 +70,13 @@ p { margin: 0 0 1em; }
 .konto { display: flex; align-items: center; gap: .9rem; margin: 0; font-size: 13px; }
 
 nav { max-width: 80rem; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px); display: flex; flex-wrap: wrap;
-      gap: 0 1.6rem; }
-nav a { font-family: var(--schild); font-size: 13px; letter-spacing: .12em; text-transform: uppercase;
-        color: var(--tinte); text-decoration: none; padding: 12px 0 10px; border-bottom: 2px solid transparent; }
+      gap: 0 1.25rem; }
+nav a { font-family: var(--schild); font-size: 13px; letter-spacing: .1em; text-transform: uppercase;
+        color: var(--tinte); text-decoration: none; padding: 12px 0 10px; border-bottom: 2px solid transparent;
+        white-space: nowrap; }
+/* Das Menü klappt nur auf schmalen Bildschirmen; am PC sind Schalter und Knopf unsichtbar */
+.menue-schalter { position: absolute; opacity: 0; pointer-events: none; }
+.menue-knopf { display: none; }
 nav a:hover { color: var(--bronze); }
 nav a.aktiv { color: var(--bronze); border-bottom-color: var(--bronze); }
 
@@ -109,7 +113,7 @@ td button:hover, .konto button:hover, footer button:hover, button.still:hover {
 
 /* ----------------------------------------------------------- Formulare */
 form { margin: .8rem 0; }
-label { display: inline-block; margin: 0 1rem .6rem 0; font-size: 13px; color: var(--tinte); }
+label { display: inline-block; margin: 0 1rem .6rem 0; font-size: 13px; color: var(--tinte); max-width: 100%; }
 input, select, textarea {
   font: inherit; font-size: 14px; color: var(--tinte); background: var(--weiss);
   border: 1px solid var(--linie); border-radius: 0; padding: 7px 9px; max-width: 100%;
@@ -117,17 +121,24 @@ input, select, textarea {
 input[type="checkbox"], input[type="radio"] { padding: 0; accent-color: var(--bronze); }
 input[type="file"] { border: 0; padding-left: 0; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--bronze); }
-fieldset { border: 1px solid var(--linie); border-radius: 0; margin: 1rem 0; padding: .8rem 1rem; }
+fieldset { border: 1px solid var(--linie); border-radius: 0; margin: 1rem 0; padding: .8rem 1rem;
+           min-width: 0; max-width: 100%; }
 legend { font-family: var(--schild); font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
          color: var(--bronze); padding: 0 .5rem; }
 
 /* ------------------------------------------------------------ Tabellen */
-.wrap { overflow-x: auto; }
+/* Breite Tabellen rollen seitlich; ein Schatten am Rand zeigt, dass dort noch etwas kommt */
+.wrap { overflow-x: auto; -webkit-overflow-scrolling: touch;
+        background:
+          linear-gradient(to right, var(--weiss) 30%, rgba(255, 255, 255, 0)) left center / 40px 100% no-repeat local,
+          linear-gradient(to left, var(--weiss) 30%, rgba(255, 255, 255, 0)) right center / 40px 100% no-repeat local,
+          radial-gradient(farthest-side at 0 50%, rgba(24, 27, 32, .22), rgba(24, 27, 32, 0)) left center / 12px 100% no-repeat scroll,
+          radial-gradient(farthest-side at 100% 50%, rgba(24, 27, 32, .22), rgba(24, 27, 32, 0)) right center / 12px 100% no-repeat scroll; }
 table { border-collapse: collapse; width: 100%; font-size: 14px; }
 th, td { border-bottom: 1px solid var(--linie); padding: .5rem .6rem; text-align: left; vertical-align: top; }
 th { font-family: var(--schild); font-size: 11px; font-weight: 400; letter-spacing: .12em;
      text-transform: uppercase; color: var(--bronze); border-bottom-color: var(--bronze); white-space: nowrap; }
-tr:hover td { background: var(--creme-hell); }
+@media (hover: hover) { tr:hover td { background: var(--creme-hell); } }
 td.zahl, th.zahl { text-align: right; font-variant-numeric: tabular-nums; }
 td form { margin: 0; }
 
@@ -159,12 +170,118 @@ body.anmelden { background: var(--creme-hell); min-height: 100vh; display: flex;
 .anmelden button { width: 100%; margin-top: 1.6rem; padding: 15px 16px; font-size: 13px; }
 .anmelden p small { display: block; text-align: center; margin-top: 1.2rem; }
 
-@media (max-width: 40rem) {
-  .marke { font-size: 1.8rem; }
-  h2 { font-size: 1.7rem; }
-  nav { gap: 0 1.1rem; }
+/* ------------------------------------------------- Handy und Tablet hochkant */
+@media (max-width: 52rem) {
+  .marke { font-size: 1.7rem; }
+  .marke small { margin-top: 3px; }
+  h2 { font-size: 1.6rem; margin-top: 2rem; }
+  h3 { font-size: 1.3rem; }
+  .kopf-innen { padding-top: 10px; padding-bottom: 6px; gap: .4rem 1rem; }
+  .konto { gap: .6rem; flex-wrap: wrap; }
+
+  /* Menü: ein Knopf mit dem Namen der Seite, darunter klappen die Punkte zweispaltig auf */
+  .menue-schalter { pointer-events: auto; width: 1px; height: 1px; }
+  .menue-knopf { display: flex; align-items: center; gap: .6rem; margin: 0; padding: 12px clamp(16px, 4vw, 48px);
+                 border-top: 1px solid var(--linie); cursor: pointer; font-family: var(--schild); font-size: 13px;
+                 letter-spacing: .12em; text-transform: uppercase; color: var(--tinte); max-width: none;
+                 -webkit-tap-highlight-color: transparent; }
+  .menue-knopf b { margin-left: auto; font-weight: 500; color: var(--bronze); }
+  .menue-zeichen, .menue-zeichen::before, .menue-zeichen::after {
+    display: block; width: 18px; height: 2px; background: var(--tinte); content: ""; }
+  .menue-zeichen { position: relative; }
+  .menue-zeichen::before { position: absolute; top: -6px; }
+  .menue-zeichen::after { position: absolute; top: 6px; }
+  .menue-schalter:focus-visible + .menue-knopf { outline: 2px solid var(--bronze); outline-offset: -2px; }
+  nav { display: none; }
+  .menue-schalter:checked ~ nav { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; padding-bottom: .6rem;
+                                  border-top: 1px solid var(--linie); background: var(--creme-hell); }
+  nav a { padding: 13px 0 11px; border-bottom: 1px solid var(--linie); white-space: normal; }
+  nav a.aktiv { border-bottom-color: var(--bronze); }
+
+  /* Formulare: jedes Feld in voller Breite untereinander; 16 px verhindert, dass das
+     iPhone beim Antippen eines Feldes hineinzoomt */
+  label { display: block; margin: 0 0 .8rem; }
+  input, select, textarea { font-size: 16px; }
+  label > input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  label > select, label > textarea { display: block; width: 100%; margin-top: .25rem; padding: 10px 11px; }
+  label > input[type="file"] { display: block; margin-top: .25rem; max-width: 100%; }
+  label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { display: flex; align-items: center;
+                                                                         gap: .5rem; min-height: 32px; }
+  input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; flex: none; }
+  fieldset { padding: .7rem .7rem; overflow-x: auto; }
+
+  /* Antippen: Schaltflächen und Verweise in Tabellen groß genug für den Finger */
+  button, .knopf { padding: 14px 18px; font-size: 13px; }
+  td button, .konto button, footer button, button.still { padding: 11px 13px; font-size: 12px; }
+  td a, .unternav a, .legende a { display: inline-block; padding: .35rem 0; }
+  form > button, form > p > button, .knopf { margin: .2rem .4rem .4rem 0; }
+  th, td { padding: .55rem .5rem; }
+  .meldung, .fehler, .hinweis-box { padding: .7rem .8rem; }
+  table.angaben th { width: 9.5rem; white-space: normal; }
+  .anmelden main { padding: 1.8rem 1.3rem 1.5rem; }
+  form small { display: block; margin-top: .3rem; }
+  button + button { margin-top: .4rem; }
+  p > button, p > .knopf { margin: .2rem .4rem .4rem 0; }
+  svg.flurkarte { height: min(62vh, 26rem); }
+
+  /* Eingabetabellen (Mittel im Pflanzenschutz-Eintrag): Felder untereinander statt nebeneinander */
+  table.eingabe, table.eingabe tbody, table.eingabe tr, table.eingabe td { display: block; width: 100%; }
+  table.eingabe tr:first-child { display: none; }
+  table.eingabe tr { border-bottom: 1px solid var(--linie); padding: .4rem 0; }
+  table.eingabe td { border: 0; padding: .2rem 0; }
+  table.eingabe td:nth-child(1)::before { content: "Mittel"; display: block; font-size: 13px; }
+  table.eingabe td:nth-child(2)::before { content: "Aufwand je ha"; display: block; font-size: 13px; }
+  table.eingabe select { width: 100%; padding: 10px 11px; }
+  table.eingabe td.zahl { text-align: left; }
+  table.eingabe td.zahl:empty { display: none; }
+
+  /* Liste der Rebflächen: je Rebfläche eine Karte statt einer breiten Tabellenzeile */
+  #rebflaechen, #rebflaechen tbody { display: block; }
+  #rebflaechen tr:first-child { display: none; }
+  #rebflaechen tr[data-art] { display: grid; grid-template-columns: 1fr auto; gap: .1rem .8rem;
+    grid-template-areas: "flst flaeche" "sorte jahr" "lage lage" "name name" "besitz besitz"
+                         "schlag schlag" "hinweis hinweis";
+    padding: .7rem 0; border-bottom: 1px solid var(--linie); }
+  #rebflaechen td { border: 0; padding: 0; }
+  #rebflaechen td:empty, #rebflaechen .s-oeffnen { display: none; }
+  #rebflaechen .s-flst { grid-area: flst; font-size: 1.05rem; font-weight: 600; }
+  #rebflaechen .s-flaeche { grid-area: flaeche; font-weight: 600; }
+  #rebflaechen .s-flaeche::after { content: " a"; font-weight: 400; }
+  #rebflaechen .s-sorte { grid-area: sorte; }
+  #rebflaechen .s-jahr { grid-area: jahr; text-align: right; color: #6b6d70; }
+  #rebflaechen .s-jahr:not(:empty)::before { content: "gepflanzt "; }
+  #rebflaechen .s-lage { grid-area: lage; color: #6b6d70; font-size: .9rem; }
+  #rebflaechen .s-name { grid-area: name; }
+  #rebflaechen .s-besitz { grid-area: besitz; font-size: .9rem; }
+  #rebflaechen .s-besitz br { display: none; }
+  #rebflaechen .s-besitz small::before { content: " · "; }
+  #rebflaechen .s-schlag { grid-area: schlag; font-size: .9rem; color: #6b6d70; }
+  #rebflaechen .s-schlag:not(:empty)::before { content: "Schlag "; }
+  #rebflaechen .s-hinweis { grid-area: hinweis; }
+  #rebflaechen tr.summe { display: flex; justify-content: space-between; padding: .6rem 0; }
+  #rebflaechen tr.summe th { border: 0; padding: 0; white-space: normal; }
+  #rebflaechen tr.summe th:last-child { display: none; }
+  #rebflaechen tr.summe #summe::after { content: " a"; font-weight: 400; }
 }
 @media print {
   nav, footer, .konto, button, .knopf { display: none; }
   .kopf { border: 0; }
 }
+
+/* ------------------------------------------------------- Schlagkartei */
+/* Angaben als Liste: Beschriftung links, Wert rechts */
+table.angaben { width: auto; min-width: min(100%, 34rem); }
+table.angaben th { border-bottom: 1px solid var(--linie); width: 17rem; vertical-align: top; }
+/* feste Höhe: so bleibt auch bei weit verstreuten Flurstücken eine brauchbare Karte */
+svg.flurkarte { width: 100%; height: min(70vh, 38rem); border: 1px solid #ddd; background: #fafaf7;
+                touch-action: pan-y; }
+.unternav { margin: 0 0 1.2rem; }
+.kartenknoepfe { margin: 0 0 .3rem; display: flex; flex-wrap: wrap; gap: .3rem; }
+.legende { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; font-size: .85rem; margin: .3rem 0 1rem; }
+.legende i { display: inline-block; width: 1rem; height: .7rem; margin-right: .35rem; border: 1px solid #999; }
+.legende i.gestreift { background: repeating-linear-gradient(45deg, #b9b29a 0 3px, #e9e4d2 3px 6px); }
+tr.summe th { text-transform: none; letter-spacing: 0; border-top: 1px solid var(--tinte); border-bottom: 0;
+              color: var(--tinte); font-size: .95rem; }
+[hidden] { display: none !important; }
+.schritte { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: .5rem 0; }
+@media print { svg.flurkarte, .kartenknoepfe, .legende, .unternav, #einlesen, #einlesen + form, #suche { display: none; } }

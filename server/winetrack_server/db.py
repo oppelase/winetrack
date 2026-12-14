@@ -196,6 +196,77 @@ CREATE TRIGGER IF NOT EXISTS avv_unveraenderlich BEFORE UPDATE ON avv_zustimmung
 BEGIN SELECT RAISE(ABORT, 'Zustimmungen zur Auftragsverarbeitung sind unveränderlich'); END;
 CREATE TRIGGER IF NOT EXISTS avv_unloeschbar BEFORE DELETE ON avv_zustimmungen
 BEGIN SELECT RAISE(ABORT, 'Zustimmungen zur Auftragsverarbeitung sind unveränderlich'); END;
+-- Schlagkartei: Rebflächen aus der Weinbaukartei (je Position auf einem Flurstück eine
+-- Zeile), die Umrisse der Flurstücke aus dem Kataster und die Pachtverträge.
+CREATE TABLE IF NOT EXISTS rebflaechen (
+    id INTEGER PRIMARY KEY,
+    gemarkung_nr INTEGER NOT NULL,
+    flur INTEGER NOT NULL,
+    zaehler INTEGER NOT NULL,
+    nenner INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    ort TEXT NOT NULL DEFAULT '',
+    kataster_m2 INTEGER NOT NULL DEFAULT 0,
+    netto_m2 INTEGER NOT NULL DEFAULT 0,
+    besitzform INTEGER NOT NULL DEFAULT 1,
+    sorte_schluessel INTEGER,
+    sorte TEXT NOT NULL DEFAULT '',
+    los_nr TEXT NOT NULL DEFAULT '',
+    pflanzjahr INTEGER,
+    pflanzdatum TEXT NOT NULL DEFAULT '',
+    rodungsdatum TEXT NOT NULL DEFAULT '',
+    pflanzrecht_bis TEXT NOT NULL DEFAULT '',
+    ohne_pflanzrecht INTEGER NOT NULL DEFAULT 0,
+    kartei_jahr INTEGER,
+    in_kartei INTEGER NOT NULL DEFAULT 1,   -- 0: stand in der letzten Kartei nicht mehr
+    -- eigene Angaben des Betriebs, bleiben beim nächsten Einlesen erhalten
+    name TEXT NOT NULL DEFAULT '',
+    klon TEXT NOT NULL DEFAULT '',
+    unterlage TEXT NOT NULL DEFAULT '',
+    zeilenbreite_m REAL,
+    stockabstand_m REAL,
+    erziehung TEXT NOT NULL DEFAULT '',
+    bemerkung TEXT NOT NULL DEFAULT '',
+    geometrie TEXT,                          -- Teil des Flurstücks; leer: ganzes Flurstück
+    UNIQUE (gemarkung_nr, flur, zaehler, nenner, position)
+);
+CREATE TABLE IF NOT EXISTS flurstuecke (
+    gemarkung_nr INTEGER NOT NULL,
+    flur INTEGER NOT NULL,
+    zaehler INTEGER NOT NULL,
+    nenner INTEGER NOT NULL,
+    kennzeichen TEXT NOT NULL DEFAULT '',
+    gemarkung TEXT NOT NULL DEFAULT '',
+    gemeinde TEXT NOT NULL DEFAULT '',
+    amtliche_flaeche_m2 REAL,
+    geometrie TEXT,
+    geladen REAL,
+    fehler TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (gemarkung_nr, flur, zaehler, nenner)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS pachtvertraege (
+    id INTEGER PRIMARY KEY,
+    verpaechter TEXT NOT NULL,
+    anschrift TEXT NOT NULL DEFAULT '',
+    telefon TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    beginn TEXT NOT NULL DEFAULT '',
+    ende TEXT NOT NULL DEFAULT '',
+    kuendigung TEXT NOT NULL DEFAULT '',
+    pachtpreis TEXT NOT NULL DEFAULT '',
+    bemerkung TEXT NOT NULL DEFAULT '',
+    datei_name TEXT NOT NULL DEFAULT '',
+    datei BLOB,
+    angelegt REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pacht_flurstuecke (
+    vertrag_id INTEGER NOT NULL REFERENCES pachtvertraege(id) ON DELETE CASCADE,
+    gemarkung_nr INTEGER NOT NULL,
+    flur INTEGER NOT NULL,
+    zaehler INTEGER NOT NULL,
+    nenner INTEGER NOT NULL,
+    PRIMARY KEY (vertrag_id, gemarkung_nr, flur, zaehler, nenner)
+) WITHOUT ROWID;
 -- Logger, die der Chef in der Oberfläche angelegt hat. Vom Schlüssel steht nur der
 -- Prüfwert hier. Logger werden nie gelöscht, nur gesperrt: Einsätze hängen am Namen.
 CREATE TABLE IF NOT EXISTS logger (
@@ -308,6 +379,8 @@ class Datenbank:
         con.row_factory = sqlite3.Row
         con.execute("PRAGMA journal_mode=WAL")
         con.execute("PRAGMA foreign_keys=ON")
+        # Gelöschtes (z. B. ein Pachtvertrag) wird in der Datei überschrieben
+        con.execute("PRAGMA secure_delete=ON")
         try:
             with con:  # Transaktion: commit bei Erfolg, rollback bei Fehler
                 yield con
@@ -1018,6 +1091,226 @@ class Datenbank:
             z = con.execute("SELECT * FROM avv_zustimmungen WHERE version = ? ORDER BY id LIMIT 1",
                             (version,)).fetchone()
             return dict(z) if z else None
+
+    # ------------------------------------------------------- Schlagkartei
+
+    _KARTEI_FELDER = ("ort", "kataster_m2", "netto_m2", "besitzform", "sorte_schluessel", "sorte",
+                      "los_nr", "pflanzjahr", "pflanzdatum", "rodungsdatum", "pflanzrecht_bis",
+                      "ohne_pflanzrecht")
+    _EIGENE_FELDER = ("name", "klon", "unterlage", "zeilenbreite_m", "stockabstand_m",
+                      "erziehung", "bemerkung")
+    _FS = "gemarkung_nr = ? AND flur = ? AND zaehler = ? AND nenner = ?"
+    TEILUNG = "teilung:"  # Merker einer angefangenen Teilung, gefolgt vom Flurstück
+
+    @classmethod
+    def teilung_merker(cls, flurstueck: tuple[int, int, int, int]) -> str:
+        return cls.TEILUNG + "-".join(map(str, flurstueck))
+
+    def uebernimm_kartei(self, flaechen: list[dict], jahr: int | None,
+                         nur_vorschau: bool = False) -> dict:
+        """Übernimmt die Zeilen der Weinbaukartei; eigene Angaben bleiben erhalten.
+
+        Was in der neuen Kartei nicht mehr steht, wird nicht gelöscht, sondern als
+        "nicht mehr in der Kartei" gekennzeichnet. Kommt an einem Flurstück eine Position
+        dazu, fällt eine weg oder ändern sich Sorte oder Fläche einer Position, gilt eine
+        frühere Teilung auf der Karte nicht mehr; ``teilung_entfaellt`` nennt diese
+        Flurstücke (auch in der Vorschau).
+        """
+        ergebnis: dict = {"neu": [], "geaendert": [], "entfallen": [], "unveraendert": 0,
+                          "teilung_entfaellt": []}
+        andere_aufteilung: set[tuple] = set()  # Flurstücke mit neuer oder entfallener Position
+        with self.verbindung() as con:
+            vorhanden = {(z["gemarkung_nr"], z["flur"], z["zaehler"], z["nenner"], z["position"]):
+                         dict(z) for z in con.execute("SELECT * FROM rebflaechen")}
+            gesehen = set()
+            for f in flaechen:
+                schluessel = (f["gemarkung_nr"], f["flur"], f["zaehler"], f["nenner"],
+                              f["position"])
+                gesehen.add(schluessel)
+                werte = {k: (int(f[k]) if isinstance(f[k], bool) else f[k])
+                         for k in self._KARTEI_FELDER}
+                alt = vorhanden.get(schluessel)
+                kurz = {"flurstueck": f"{f['zaehler']}/{f['nenner']}" if f["nenner"] else str(
+                    f["zaehler"]), "position": f["position"], "ort": f["ort"],
+                    "sorte": f["sorte"]}
+                if alt is None or not alt["in_kartei"]:
+                    andere_aufteilung.add(schluessel[:4])
+                if alt is None:
+                    ergebnis["neu"].append(kurz)
+                    if not nur_vorschau:
+                        spalten = ["gemarkung_nr", "flur", "zaehler", "nenner", "position",
+                                   *werte, "kartei_jahr"]
+                        con.execute(
+                            f"INSERT INTO rebflaechen ({', '.join(spalten)}) "
+                            f"VALUES ({', '.join('?' * len(spalten))})",
+                            (*schluessel, *werte.values(), jahr))
+                    continue
+                anders = [k for k in werte if alt[k] != werte[k]]
+                if "sorte" in anders or "netto_m2" in anders:
+                    andere_aufteilung.add(schluessel[:4])  # die Stücke passen nicht mehr
+                if anders or not alt["in_kartei"]:
+                    ergebnis["geaendert"].append({
+                        **kurz, "felder": anders, "sorte_bisher": alt["sorte"],
+                        "eigene_angaben": any(alt[k] for k in self._EIGENE_FELDER)})
+                else:
+                    ergebnis["unveraendert"] += 1
+                if not nur_vorschau:
+                    con.execute(
+                        f"UPDATE rebflaechen SET {', '.join(k + ' = ?' for k in werte)}, "
+                        "kartei_jahr = ?, in_kartei = 1 WHERE id = ?",
+                        (*werte.values(), jahr, alt["id"]))
+            for schluessel, alt in vorhanden.items():
+                if schluessel not in gesehen and alt["in_kartei"]:
+                    ergebnis["entfallen"].append({
+                        "flurstueck": f"{alt['zaehler']}/{alt['nenner']}" if alt["nenner"]
+                        else str(alt["zaehler"]), "position": alt["position"],
+                        "ort": alt["ort"], "sorte": alt["sorte"]})
+                    andere_aufteilung.add(schluessel[:4])
+                    if not nur_vorschau:
+                        con.execute("UPDATE rebflaechen SET in_kartei = 0 WHERE id = ?",
+                                    (alt["id"],))
+            # Teilungen verwerfen, wo die Positionen nicht mehr zur Teilung passen
+            for flurstueck in sorted(andere_aufteilung):
+                geteilt = con.execute(
+                    f"SELECT 1 FROM rebflaechen WHERE {self._FS} AND geometrie IS NOT NULL",
+                    flurstueck).fetchone() or con.execute(
+                    "SELECT 1 FROM merker WHERE name = ?",
+                    (self.teilung_merker(flurstueck),)).fetchone()
+                if geteilt:
+                    ergebnis["teilung_entfaellt"].append(
+                        f"{flurstueck[2]}/{flurstueck[3]}" if flurstueck[3]
+                        else str(flurstueck[2]))
+                if not nur_vorschau:
+                    con.execute(f"UPDATE rebflaechen SET geometrie = NULL WHERE {self._FS}",
+                                flurstueck)
+                    con.execute("DELETE FROM merker WHERE name = ?",
+                                (self.teilung_merker(flurstueck),))
+            if not nur_vorschau:
+                con.execute(
+                    "INSERT OR IGNORE INTO flurstuecke (gemarkung_nr, flur, zaehler, nenner) "
+                    "SELECT DISTINCT gemarkung_nr, flur, zaehler, nenner FROM rebflaechen")
+        return ergebnis
+
+    def liste_rebflaechen(self) -> list[dict]:
+        """Alle Rebflächen mit Angaben zu ihrem Flurstück, sortiert wie in der Kartei."""
+        with self.verbindung() as con:
+            return [dict(z) for z in con.execute(
+                "SELECT r.*, f.gemarkung, f.gemeinde, f.amtliche_flaeche_m2, f.kennzeichen, "
+                "f.geometrie AS flurstueck_geometrie, f.fehler AS flurstueck_fehler "
+                "FROM rebflaechen r LEFT JOIN flurstuecke f USING "
+                "(gemarkung_nr, flur, zaehler, nenner) "
+                "ORDER BY r.gemarkung_nr, r.flur, r.zaehler, r.nenner, r.position")]
+
+    def rebflaeche(self, rebflaeche_id: int) -> dict | None:
+        return next((z for z in self.liste_rebflaechen() if z["id"] == rebflaeche_id), None)
+
+    def aendere_rebflaeche(self, rebflaeche_id: int, werte: dict) -> None:
+        """Speichert die eigenen Angaben; die Angaben aus der Kartei bleiben unberührt."""
+        felder = {k: werte[k] for k in self._EIGENE_FELDER if k in werte}
+        if not felder:
+            return
+        with self.verbindung() as con:
+            con.execute(
+                f"UPDATE rebflaechen SET {', '.join(k + ' = ?' for k in felder)} WHERE id = ?",
+                (*felder.values(), rebflaeche_id))
+
+    def setze_teilflaechen(self, flurstueck: tuple[int, int, int, int],
+                           geometrien: dict[int, str | None]) -> None:
+        """Weist den Positionen eines Flurstücks ihre Teile zu (``None``: Teilung aufheben)."""
+        with self.verbindung() as con:
+            for position, geometrie in geometrien.items():
+                con.execute(
+                    f"UPDATE rebflaechen SET geometrie = ? WHERE {self._FS} AND position = ?",
+                    (geometrie, *flurstueck, position))
+
+    def flurstuecke_ohne_umriss(self) -> list[tuple[int, int, int, int]]:
+        with self.verbindung() as con:
+            return [(z[0], z[1], z[2], z[3]) for z in con.execute(
+                "SELECT gemarkung_nr, flur, zaehler, nenner FROM flurstuecke "
+                "WHERE geometrie IS NULL ORDER BY 1, 2, 3, 4")]
+
+    def speichere_flurstueck(self, flurstueck: tuple[int, int, int, int], daten: dict | None,
+                             fehler: str = "") -> None:
+        with self.verbindung() as con:
+            if daten is None:
+                con.execute(f"UPDATE flurstuecke SET fehler = ?, geladen = ? WHERE {self._FS}",
+                            (fehler, time.time(), *flurstueck))
+            else:
+                con.execute(
+                    "UPDATE flurstuecke SET kennzeichen = ?, gemarkung = ?, gemeinde = ?, "
+                    "amtliche_flaeche_m2 = ?, geometrie = ?, geladen = ?, fehler = '' "
+                    f"WHERE {self._FS}",
+                    (daten["kennzeichen"], daten["gemarkung"], daten["gemeinde"],
+                     daten["amtliche_flaeche_m2"],
+                     json.dumps([p.als_json() for p in daten["polygone"]]), time.time(),
+                     *flurstueck))
+
+    def flurstueck_stand(self) -> dict:
+        with self.verbindung() as con:
+            z = con.execute("SELECT COUNT(*), SUM(geometrie IS NOT NULL), "
+                            "SUM(geometrie IS NULL AND fehler != '') FROM flurstuecke").fetchone()
+        return {"gesamt": z[0], "geladen": z[1] or 0, "fehler": z[2] or 0}
+
+    # -------------------------------------------------------- Pachtverträge
+
+    _PACHT_FELDER = ("verpaechter", "anschrift", "telefon", "email", "beginn", "ende",
+                     "kuendigung", "pachtpreis", "bemerkung")
+
+    def liste_pachtvertraege(self) -> list[dict]:
+        """Alle Verträge ohne die Datei selbst, mit ihren Flurstücken."""
+        with self.verbindung() as con:
+            vertraege = [dict(z) for z in con.execute(
+                "SELECT id, verpaechter, anschrift, telefon, email, beginn, ende, kuendigung, "
+                "pachtpreis, bemerkung, datei_name, LENGTH(datei) AS datei_groesse "
+                "FROM pachtvertraege ORDER BY CASE WHEN ende = '' THEN 1 ELSE 0 END, ende, "
+                "verpaechter COLLATE NOCASE")]
+            for v in vertraege:
+                v["flurstuecke"] = [(z[0], z[1], z[2], z[3]) for z in con.execute(
+                    "SELECT gemarkung_nr, flur, zaehler, nenner FROM pacht_flurstuecke "
+                    "WHERE vertrag_id = ? ORDER BY 1, 2, 3, 4", (v["id"],))]
+        return vertraege
+
+    def pachtvertrag(self, vertrag_id: int) -> dict | None:
+        return next((v for v in self.liste_pachtvertraege() if v["id"] == vertrag_id), None)
+
+    def speichere_pachtvertrag(self, vertrag_id: int | None, werte: dict,
+                               flurstuecke: list[tuple[int, int, int, int]],
+                               datei: tuple[str, bytes] | None = None) -> int:
+        """Legt einen Vertrag an oder ändert ihn. Ohne ``datei`` bleibt die bisherige."""
+        felder = {k: werte.get(k, "") for k in self._PACHT_FELDER}
+        with self.verbindung() as con:
+            if vertrag_id is None:
+                vertrag_id = int(con.execute(
+                    f"INSERT INTO pachtvertraege ({', '.join(felder)}, angelegt) "
+                    f"VALUES ({', '.join('?' * len(felder))}, ?)",
+                    (*felder.values(), time.time())).lastrowid or 0)
+            else:
+                if con.execute(
+                        f"UPDATE pachtvertraege SET {', '.join(k + ' = ?' for k in felder)} "
+                        "WHERE id = ?", (*felder.values(), vertrag_id)).rowcount == 0:
+                    raise ValueError("Der Vertrag wurde nicht gefunden.")
+            if datei is not None:
+                con.execute("UPDATE pachtvertraege SET datei_name = ?, datei = ? WHERE id = ?",
+                            (datei[0], datei[1], vertrag_id))
+            con.execute("DELETE FROM pacht_flurstuecke WHERE vertrag_id = ?", (vertrag_id,))
+            con.executemany("INSERT OR IGNORE INTO pacht_flurstuecke VALUES (?,?,?,?,?)",
+                            [(vertrag_id, *f) for f in flurstuecke])
+        return vertrag_id
+
+    def pacht_datei(self, vertrag_id: int) -> tuple[str, bytes] | None:
+        with self.verbindung() as con:
+            z = con.execute("SELECT datei_name, datei FROM pachtvertraege WHERE id = ?",
+                            (vertrag_id,)).fetchone()
+        return (z["datei_name"], bytes(z["datei"])) if z and z["datei"] is not None else None
+
+    def loesche_pacht_datei(self, vertrag_id: int) -> None:
+        with self.verbindung() as con:
+            con.execute("UPDATE pachtvertraege SET datei_name = '', datei = NULL WHERE id = ?",
+                        (vertrag_id,))
+
+    def loesche_pachtvertrag(self, vertrag_id: int) -> None:
+        with self.verbindung() as con:
+            con.execute("DELETE FROM pachtvertraege WHERE id = ?", (vertrag_id,))
 
     # ------------------------------------------------------------ Logger
 

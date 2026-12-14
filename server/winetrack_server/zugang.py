@@ -25,6 +25,10 @@ from starlette.templating import Jinja2Templates
 from .db import Datenbank
 
 VORLAGEN = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+# Kennung der Stildatei für ihre Adresse: Ändert sich die Datei, lädt der Browser sie neu,
+# statt eine alte Fassung aus seinem Zwischenspeicher zur neuen Seite zu zeigen.
+VORLAGEN.env.globals["stil_stand"] = hashlib.sha256(
+    (Path(__file__).parent / "static" / "stil.css").read_bytes()).hexdigest()[:10]
 
 _ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?)?")
 
@@ -49,6 +53,20 @@ def datum_de(wert: object) -> str:
 
 
 VORLAGEN.env.filters["datum"] = datum_de
+
+
+def komma(wert: object, stellen: int | None = None) -> str:
+    """Zahl für die Anzeige mit Dezimalkomma: 2.5 wird 2,5; mit ``stellen`` fest gerundet."""
+    if wert is None or wert == "":
+        return ""
+    try:
+        zahl = float(wert)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return str(wert)
+    return (f"{zahl:g}" if stellen is None else f"{zahl:.{stellen}f}").replace(".", ",")
+
+
+VORLAGEN.env.filters["komma"] = komma
 
 CHEF, BUERO = "chef", "buero"
 ROLLEN = {CHEF: "Chef", BUERO: "Büro"}

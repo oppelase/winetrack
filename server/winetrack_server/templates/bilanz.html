@@ -19,6 +19,6 @@
 </table></div>
 <p><small>Gezählt werden bestätigte Einträge je Schlagkennung, auch über einen neuen Flächenimport hinweg.
 Reinkupfer ist die Summe der Aufwandmengen je ha{% if grenze is not none %}; rot ab der eingestellten Grenze von
-{{ "%g"|format(grenze) }} kg/ha{% endif %}. Das Lesedatum ergibt sich aus den hinterlegten Wartezeiten;
+{{ grenze | komma }} kg/ha{% endif %}. Das Lesedatum ergibt sich aus den hinterlegten Wartezeiten;
 verbindlich bleiben Gebrauchsanleitung und Zulassung.</small></p>
 {% endblock %}

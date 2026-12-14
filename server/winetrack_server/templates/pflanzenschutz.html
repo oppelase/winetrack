@@ -21,7 +21,7 @@ Falls dabei gespritzt wurde, in der Einsatzliste über "PS" erfassen und die Bat
   {% for e in offen %}
   <tr><td><input type="checkbox" name="auswahl" value="{{ e.schluessel }}" class="wahl"></td>
       <td>{{ e.start_text }}</td><td>{{ e.device }}</td><td>{{ e.schlag_kennung }} {{ e.schlag_name }}</td>
-      <td class="zahl">{{ "%.2f"|format(e.schlag_flaeche_ha) }}</td>
+      <td class="zahl">{{ e.schlag_flaeche_ha | komma(2) }}</td>
       <td class="zahl">{{ stunden(e.brutto_s) }}{% if e.teile > 1 %} <small>({{ e.teile }} Teile)</small>{% endif %}</td>
       <td>{{ e.fahrer or "" }}</td><td>{{ e.geraet or "" }}</td>
       <td><a class="knopf" href="/pflanzenschutz/eintrag?device={{ e.device|urlencode }}&amp;zeit={{ e.zeit }}">Erfassen</a></td></tr>
@@ -75,10 +75,10 @@ if (alle) alle.addEventListener("change", function () {
       <th>Mittel und Aufwand</th><th>Anwender</th><th>Status</th><th></th></tr>
   {% for a in bestaetigt %}
   <tr class="status-{{ a.status }}"><td>{{ a.datum | datum }}</td><td>{{ a._beginn }}–{{ a._ende }}</td>
-      <td>{{ a.schlag_kennung }} {{ a.schlag_name }}</td><td class="zahl">{{ "%.2f"|format(a.flaeche_ha) }}</td>
+      <td>{{ a.schlag_kennung }} {{ a.schlag_name }}</td><td class="zahl">{{ a.flaeche_ha | komma(2) }}</td>
       <td>{{ a.bbch if a.bbch is not none else "" }}</td>
-      <td>{% for p in a.posten %}{{ p.name }} {{ "%g"|format(p.aufwand_je_ha) }} {{ p.einheit }}/ha
-          ({{ "%g"|format(p.menge_gesamt) }} {{ p.einheit }}){% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+      <td>{% for p in a.posten %}{{ p.name }} {{ p.aufwand_je_ha | komma }} {{ p.einheit }}/ha
+          ({{ p.menge_gesamt | komma }} {{ p.einheit }}){% if not loop.last %}<br>{% endif %}{% endfor %}</td>
       <td>{{ a.anwender }}</td>
       <td>{% if a.status == "bestaetigt" %}bestätigt{% if a.bestaetigt_von %} von {{ a.bestaetigt_von }}{% endif %}
           {% else %}storniert{% if a.storniert_von %} von {{ a.storniert_von }}{% endif %}: {{ a.storno_grund }}{% endif %}</td>

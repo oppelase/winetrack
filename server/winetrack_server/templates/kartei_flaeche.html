@@ -1,0 +1,86 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<p><a href="/kartei#r{{ r.id }}">◀ Rebflächen</a>
+  <small> · Rebfläche {{ stelle }} von {{ anzahl }} ·
+  {% if davor %}<a href="/kartei/flaeche?id={{ davor }}">◀ vorige</a>{% else %}◀ vorige{% endif %} ·
+  {% if danach %}<a href="/kartei/flaeche?id={{ danach }}">nächste ▶</a>{% else %}nächste ▶{% endif %}</small></p>
+<h2>Flurstück {{ r.flurstueck }} · {{ r.sorte or "unbestockt" }}{% if r.pflanzjahr %} {{ r.pflanzjahr }}{% endif %}
+  <small>{{ r.ort }}{% if r.name %} · {{ r.name }}{% endif %}</small></h2>
+{% if positionen|length > 1 %}<p><small>Rebfläche {{ r.position }} auf diesem Flurstück (in der Weinbaukartei: Position {{ r.position }}).</small></p>{% endif %}
+{% if not r.in_kartei %}<p class="hinweis-box">Diese Rebfläche steht in der zuletzt eingelesenen Weinbaukartei nicht mehr.</p>{% endif %}
+
+<div class="wrap"><table class="angaben">
+  <tr><th>Sorte</th><td>{{ r.sorte or "unbestockt" }}{% if r.sorte_schluessel %} <small>(Schlüssel {{ r.sorte_schluessel }})</small>{% endif %}</td></tr>
+  <tr><th>Gepflanzt</th><td>{{ r.pflanzdatum | datum if r.pflanzdatum else (r.pflanzjahr or "") }}</td></tr>
+  {% if r.rodungsdatum %}<tr><th>Gerodet</th><td>{{ r.rodungsdatum | datum }}</td></tr>{% endif %}
+  {% if r.pflanzrecht_bis %}<tr><th>Pflanzrecht gültig bis</th><td>{{ r.pflanzrecht_bis | datum }}</td></tr>{% endif %}
+  {% if r.ohne_pflanzrecht %}<tr><th>Pflanzrecht</th><td>ohne Pflanzrecht</td></tr>{% endif %}
+  <tr><th>Nettorebfläche</th><td>{{ ar(r.netto_m2) }} a{% if geteilt and gemessen_m2 %} <small>(auf der Karte gemessen {{ ar(gemessen_m2) }} a)</small>{% endif %}</td></tr>
+  <tr><th>Fläche des Flurstücks</th><td>laut Kartei {{ ar(r.kataster_m2) }} a{% if r.amtliche_flaeche_m2 %}, laut Liegenschaftskataster {{ ar(r.amtliche_flaeche_m2) }} a{% endif %}</td></tr>
+  <tr><th>Gemarkung</th><td>{{ r.gemarkung or "" }} ({{ r.gemarkung_nr }}){% if r.gemeinde and r.gemeinde != r.gemarkung %}, Gemeinde {{ r.gemeinde }}{% endif %}</td></tr>
+  {% if r.los_nr %}<tr><th>Los-Nr.</th><td>{{ r.los_nr }}</td></tr>{% endif %}
+  <tr><th>Schlag im Flächenantrag</th><td>{% for name, anteil in schlaege %}{{ name }} ({{ "%.0f"|format(anteil * 100) }} %){{ ", " if not loop.last }}{% else %}<small>keiner</small>{% endfor %}</td></tr>
+  {% if ich.chef %}<tr><th>Besitzform</th><td>{{ besitzformen.get(r.besitzform, "") }}</td></tr>{% endif %}
+</table></div>
+<p><small>Diese Angaben kommen aus der Weinbaukartei {{ r.kartei_jahr or "" }} und werden beim nächsten Einlesen aktualisiert.</small></p>
+
+{% if karte %}
+<svg viewBox="0 0 {{ karte.breite }} {{ karte.hoehe }}" style="width:100%; max-width:640px; max-height:60vh; border:1px solid #ddd; background:#fafaf7"
+     role="img" aria-label="Lage der Rebfläche">
+  {% for u in karte.umrisse %}<path d="{{ u }}" fill="#eef1e4" fill-rule="evenodd" stroke="#9aa77a" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>
+  {% endfor %}
+  {% for f in karte.flaechen %}<path d="{{ f.pfad }}" fill="{{ f.farbe }}" fill-opacity="{{ '.9' if f.hervor else '.35' }}" fill-rule="evenodd" stroke="#333" stroke-width="{{ 2 if f.hervor else 1 }}" vector-effect="non-scaling-stroke"><title>{{ f.titel }}</title></path>
+  {% endfor %}
+</svg>
+<p><small>Kräftig: diese Rebfläche. Gestrichelt: der Schlag aus dem Flächenantrag. {{ quellenangabe }}</small></p>
+{% elif not r.flurstueck_geometrie %}<p class="hinweis-box">Für dieses Flurstück ist noch kein Umriss geladen{% if r.flurstueck_fehler %}: {{ r.flurstueck_fehler }}{% endif %}.</p>{% endif %}
+
+{% if positionen|length > 1 %}
+<p>Auf diesem Flurstück führt die Kartei {{ positionen|length }} Rebflächen:
+{% for p in positionen %}<a href="/kartei/flaeche?id={{ p.id }}">{{ p.position }}: {{ p.sorte or "unbestockt" }} {{ p.pflanzjahr or "" }}, {{ ar(p.netto_m2) }} a</a>{{ " · " if not loop.last }}{% endfor %}.</p>
+{% if ich.chef %}{% if r.flurstueck_geometrie %}<p><a class="knopf" href="{{ teilen }}">{{ "Teilung ansehen" if geteilt else "Auf der Karte teilen" }}</a></p>
+{% else %}<p><small>Teilen geht erst, wenn der Umriss des Flurstücks geladen ist.</small></p>{% endif %}{% endif %}
+{% endif %}
+
+<h3>Eigene Angaben</h3>
+{% if ich.chef %}
+<form method="post" action="/kartei/flaeche?id={{ r.id }}">
+  <label>Name der Fläche <input name="name" value="{{ e.name }}" maxlength="200" placeholder="z. B. Ölberg oben"></label>
+  <label>Klon <input name="klon" value="{{ e.klon }}" maxlength="200" list="klone"></label>
+  <label>Unterlage <input name="unterlage" value="{{ e.unterlage }}" maxlength="200" placeholder="z. B. SO4" list="unterlagen"></label>
+  <label>Zeilenbreite (m) <input name="zeilenbreite_m" value="{{ e.zeilenbreite_m }}" inputmode="decimal" size="6" placeholder="2,0"></label>
+  <label>Stockabstand (m) <input name="stockabstand_m" value="{{ e.stockabstand_m }}" inputmode="decimal" size="6" placeholder="1,2"></label>
+  <label>Erziehungsart <input name="erziehung" value="{{ e.erziehung }}" maxlength="200" list="erziehungen"></label>
+  <label>Bemerkung <input name="bemerkung" value="{{ e.bemerkung }}" maxlength="1000" size="50"></label>
+  <datalist id="klone">{% for w in vorschlaege.klon %}<option value="{{ w }}">{% endfor %}</datalist>
+  <datalist id="unterlagen">{% for w in vorschlaege.unterlage %}<option value="{{ w }}">{% endfor %}</datalist>
+  <datalist id="erziehungen">{% for w in vorschlaege.erziehung %}<option value="{{ w }}">{% endfor %}</datalist>
+  <p><button>Speichern</button>
+  {% if danach %}<button name="weiter" value="{{ danach }}">Speichern und weiter zur nächsten Rebfläche</button>{% endif %}</p>
+  <small>Was Sie bei anderen Rebflächen schon eingetragen haben, wird bei Klon, Unterlage und Erziehungsart vorgeschlagen.</small>
+</form>
+{% else %}
+<div class="wrap"><table class="angaben">
+  <tr><th>Name</th><td>{{ r.name }}</td></tr><tr><th>Klon</th><td>{{ r.klon }}</td></tr>
+  <tr><th>Unterlage</th><td>{{ r.unterlage }}</td></tr>
+  <tr><th>Zeilenbreite</th><td>{{ meter(r.zeilenbreite_m) ~ " m" if r.zeilenbreite_m else "" }}</td></tr>
+  <tr><th>Stockabstand</th><td>{{ meter(r.stockabstand_m) ~ " m" if r.stockabstand_m else "" }}</td></tr>
+  <tr><th>Erziehungsart</th><td>{{ r.erziehung }}</td></tr><tr><th>Bemerkung</th><td>{{ r.bemerkung }}</td></tr>
+</table></div>
+<p><small>Ändern kann diese Angaben ein Konto mit der Rolle Chef.</small></p>
+{% endif %}
+{% if r.zeilenbreite_m and r.stockabstand_m and r.sorte %}
+<p><small>Rechnerisch etwa {{ "%.0f"|format(r.netto_m2 / (r.zeilenbreite_m * r.stockabstand_m)) }} Stöcke
+({{ "%.0f"|format(10000 / (r.zeilenbreite_m * r.stockabstand_m)) }} je ha).</small></p>{% endif %}
+
+{% if ich.chef %}
+<h3>Pacht</h3>
+{% for v in vertraege %}
+<p>Pachtvertrag mit <b>{{ v.verpaechter }}</b>{% if v.ende %}, läuft bis {{ v.ende | datum }}{% endif %}.
+<a href="/pacht/vertrag?id={{ v.id }}&amp;zurueck={{ r.id }}">Vertrag ansehen</a></p>
+{% else %}
+<p><small>{% if r.besitzform == 2 %}Laut Kartei gepachtet, aber noch kein Vertrag hinterlegt.{% else %}Kein Pachtvertrag hinterlegt.{% endif %}</small>
+<a href="/pacht/vertrag?flurstueck={{ r.gemarkung_nr }}-{{ r.flur }}-{{ r.zaehler }}-{{ r.nenner }}&amp;zurueck={{ r.id }}">Vertrag anlegen</a></p>
+{% endfor %}
+{% endif %}
+{% endblock %}

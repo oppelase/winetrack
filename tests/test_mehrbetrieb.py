@@ -652,3 +652,14 @@ def test_adressdatei_ist_fuer_caddy_lesbar_auch_mit_strenger_umask(ordner, serve
     assert stat.S_IMODE((ordner / "eingang" / "mustergut.caddy").stat().st_mode) == 0o644
     # die .env mit den Schlüsseln bleibt nur für den Besitzer lesbar
     assert stat.S_IMODE((ordner / "betriebe" / "mustergut" / ".env").stat().st_mode) == 0o600
+
+
+def test_jeder_betrieb_hat_grenzen_fuer_speicher_und_prozessor():
+    """Ohne Grenzen könnte ein Betrieb den gemeinsamen Server für alle lahmlegen."""
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "mehrbetrieb" / "betrieb.yml").read_text()
+    for zeile in ("mem_limit: ${WINETRACK_SPEICHER:-512m}",
+                  "memswap_limit: ${WINETRACK_SPEICHER_MIT_AUSLAGERUNG:-768m}",
+                  "cpus: ${WINETRACK_CPUS:-0.75}", "pids_limit: 256"):
+        assert zeile in text, zeile

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wine-Track</title>
-<link rel="stylesheet" href="/static/stil.css?v={{ version }}">
+<link rel="stylesheet" href="/static/stil.css?v={{ stil_stand }}">
 </head>
 <body>
 {% set ich = request.state.benutzer %}
@@ -18,16 +18,19 @@
       {% if request.app.state.avv %}<a href="/auftragsverarbeitung">Auftragsverarbeitung</a>{% endif %}
       <button>Abmelden</button></form>{% endif %}
   </div>
-  {% if ich %}<nav>
-    <a href="/" class="{{ 'aktiv' if seite == 'uebersicht' }}">Einsätze</a>
-    <a href="/karte" class="{{ 'aktiv' if seite == 'karte' }}">Karte</a>
-    <a href="/pflanzenschutz" class="{{ 'aktiv' if seite == 'pflanzenschutz' }}">Pflanzenschutz</a>
-    <a href="/bilanz" class="{{ 'aktiv' if seite == 'bilanz' }}">Jahresbilanz</a>
-    <a href="/mittel" class="{{ 'aktiv' if seite == 'mittel' }}">Mittel</a>
-    <a href="/bbch" class="{{ 'aktiv' if seite == 'bbch' }}">BBCH-Stand</a>
-    <a href="/beacons" class="{{ 'aktiv' if seite == 'beacons' }}">Fahrer &amp; Geräte</a>
-    {% if ich and ich.chef %}<a href="/schlepper" class="{{ 'aktiv' if seite == 'schlepper' }}">Schlepper</a>{% endif %}
-    {% if ich and ich.chef %}<a href="/benutzer" class="{{ 'aktiv' if seite == 'benutzer' }}">Benutzer</a>{% endif %}
+  {% if ich %}
+  {% set seiten = [("uebersicht", "/", "Einsätze"), ("karte", "/karte", "Karte"),
+                   ("pflanzenschutz", "/pflanzenschutz", "Pflanzenschutz"), ("bilanz", "/bilanz", "Jahresbilanz"),
+                   ("mittel", "/mittel", "Mittel"), ("bbch", "/bbch", "BBCH-Stand"), ("kartei", "/kartei", "Rebflächen"),
+                   ("beacons", "/beacons", "Fahrer & Geräte")] %}
+  {% if ich.chef %}{% set seiten = seiten + [("schlepper", "/schlepper", "Schlepper"), ("benutzer", "/benutzer", "Benutzer")] %}{% endif %}
+  {# Auf dem Handy klappt das Menü auf; am PC stehen alle Punkte nebeneinander. Ohne Skript. #}
+  <input type="checkbox" id="menue-auf" class="menue-schalter" aria-label="Menü öffnen oder schließen">
+  <label for="menue-auf" class="menue-knopf"><span class="menue-zeichen" aria-hidden="true"></span> Menü
+    <b>{% for kennung, _, name in seiten if kennung == seite %}{{ name }}{% endfor %}</b></label>
+  <nav>
+    {% for kennung, adresse, name in seiten %}<a href="{{ adresse }}" class="{{ 'aktiv' if seite == kennung }}">{{ name }}</a>
+    {% endfor %}
   </nav>{% endif %}
 </header>
 <div class="inhalt">

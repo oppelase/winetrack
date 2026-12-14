@@ -57,3 +57,19 @@ summary { cursor: pointer; font-size: .85rem; }
 .formular { border: 1px solid var(--linie); padding: 1rem 1.2rem; max-width: 760px; }
 .spalten { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
            gap: 0 1.2rem; }
+
+/* Handy: jeder Betrieb als Karte, damit die Aktionen nicht aus dem Bild rutschen */
+@media (max-width: 44rem) {
+  input[type=text], input[type=password], input:not([type]), select { font-size: 16px; max-width: none; }
+  button { padding: .8rem 1.1rem; }
+  table.betriebe, table.betriebe tbody, table.betriebe tr, table.betriebe td { display: block; }
+  table.betriebe tr:first-child { display: none; }
+  table.betriebe tr { border-bottom: 1px solid var(--linie); padding: .7rem 0; }
+  table.betriebe td { border: 0; padding: .25rem 0; }
+  table.betriebe td:nth-child(2)::before { content: "Zustand: "; color: #6b6d70; }
+  table.betriebe td:nth-child(3)::before { content: "Letzte Sicherung: "; color: #6b6d70; }
+  table.betriebe td:nth-child(4) { padding-top: .5rem; }
+  table.betriebe td:nth-child(4) form { display: inline-block; margin: 0 .4rem .4rem 0; }
+  .zeile input { width: 100%; }
+}
+

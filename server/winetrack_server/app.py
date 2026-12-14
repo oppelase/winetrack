@@ -35,6 +35,7 @@ from .dienste import (
 )
 from .feld import feld_routen
 from .hintergrund import Hintergrund
+from .kartei_seiten import kartei_routen, pacht_hinweise
 from .konten import konten_routen
 from .schlepper import logger_anmeldung, schlepper_routen
 from .shapefile_io import ShapefileFehler, lies_zip
@@ -388,6 +389,9 @@ def erzeuge_app(cfg: Einstellungen) -> Starlette:
             "neue_daten": await run_in_threadpool(db.tage_mit_neuen_daten),
             "fest_bis": await run_in_threadpool(db.merker, FEST_BIS) or "",
             "heute": heute.isoformat(),
+            # auslaufende Pachtverträge sieht nur der Chef
+            "pacht_hinweise": await run_in_threadpool(pacht_hinweise, db, heute)
+            if (wer := zugang.benutzer(request)) is not None and wer.chef else [],
         })
 
     def _logger_status() -> list[dict]:
@@ -432,6 +436,7 @@ def erzeuge_app(cfg: Einstellungen) -> Starlette:
         Mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static"),
         *konten_routen(db, cfg, zugang),
         *schlepper_routen(db, cfg, zugang),
+        *kartei_routen(db, cfg, zugang),
         *(avv_routen(db, cfg.avv, zugang, cfg.betriebsart) if cfg.avv is not None else []),
         *buero_routen(db, cfg, hintergrund, zugang),
         *feld_routen(db, cfg, hintergrund, ARBEITSGAENGE, zugang),

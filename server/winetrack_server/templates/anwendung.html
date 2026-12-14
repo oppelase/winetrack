@@ -16,7 +16,7 @@
   <label>Schlag
     <select name="schlag_id" required>
       <option value="">bitte wählen</option>
-      {% for s in schlaege %}<option value="{{ s.id }}" {% if f.schlag_id == s.id|string %}selected{% endif %}>{{ s.kennung }} {{ s.name }} ({{ "%.2f"|format(s.flaeche_ha) }} ha)</option>{% endfor %}
+      {% for s in schlaege %}<option value="{{ s.id }}" {% if f.schlag_id == s.id|string %}selected{% endif %}>{{ s.kennung }} {{ s.name }} ({{ s.flaeche_ha | komma(2) }} ha)</option>{% endfor %}
     </select></label>
   <label>Datum <input type="date" name="datum" value="{{ f.datum }}" required></label>
   <label>Beginn <input type="time" name="beginn" value="{{ f.beginn }}" required></label>
@@ -31,7 +31,7 @@
      bei Teilbehandlung bitte anpassen. Stimmt der Schlag nicht, zuerst den Einsatz unter "Einsätze" über
      "Ändern" berichtigen: Als erfasst gilt ein Einsatz nur durch einen Eintrag für denselben Schlag.</small>{% endif %}
 
-  <table style="margin-top:.8rem; max-width: 46rem">
+  <table class="eingabe" style="margin-top:.8rem; max-width: 46rem">
     <tr><th>Mittel</th><th>Aufwand je ha</th><th class="zahl">Gesamt</th></tr>
     {% for i in zeilen %}
     <tr>
