@@ -93,7 +93,7 @@ def url(tmp_path, kataster):
 def lies_ein(url, zeilen=ZEILEN, bestockt=BESTOCKT, vorschau=False, sitzung=None, jahr=2026):
     daten = {"aktion": "einlesen", **({"vorschau": "ja"} if vorschau else {})}
     return (sitzung or requests).post(
-        f"{url}/kartei", data=daten, timeout=30, allow_redirects=False,
+        f"{url}/stammdaten", data=daten, timeout=30, allow_redirects=False,
         files={"datei": ("kartei.pdf", kartei_pdf(zeilen, jahr, bestockt), "application/pdf")},
         **({} if sitzung else {"headers": TOKEN}))
 
@@ -222,7 +222,7 @@ def test_vorschau_speichert_nichts(url, tmp_path, kataster):
     assert abgelehnt.status_code == 400 and "Es wurde nichts übernommen" in abgelehnt.text
     assert rebflaechen(tmp_path) == {}
     bestaetigt = requests.post(
-        f"{url}/kartei", headers=TOKEN, timeout=30, allow_redirects=False,
+        f"{url}/stammdaten", headers=TOKEN, timeout=30, allow_redirects=False,
         data={"aktion": "einlesen", "bestaetigt": "ja"},
         files={"datei": ("k.pdf", kartei_pdf(ZEILEN, bestockt="5 ha 00 a 00 qm"))})
     assert bestaetigt.status_code == 303 and len(rebflaechen(tmp_path)) == 4
@@ -660,7 +660,7 @@ def test_zu_grosse_datei_wird_beim_lesen_abgebrochen(url):
             yield b"0" * (1024 * 1024)
         yield b"\r\n--g--\r\n"
 
-    antwort = requests.post(f"{url}/kartei", headers={
+    antwort = requests.post(f"{url}/stammdaten", headers={
         **TOKEN, "Content-Type": "multipart/form-data; boundary=g"}, data=stuecke(), timeout=60)
     assert antwort.status_code == 400 and "Die Datei ist zu groß" in antwort.text
 

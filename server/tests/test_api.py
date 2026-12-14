@@ -339,19 +339,27 @@ def test_neu_auswerten_mit_geaenderten_daten(url):
 
 def test_oberflaeche_zeigt_einsaetze_und_importiert(url):
     anmeldung = ("admin", ADMIN)
-    seite = requests.post(url + "/", auth=anmeldung, files={"datei": ("s.zip", SHAPEFILE)},
-                          data={"antragsjahr": "2025"}, timeout=10)
+    # importiert wird unter "Stammdaten": erst die Schläge, dann die Weinbaukartei
+    stammdaten = requests.get(url + "/stammdaten", auth=anmeldung, timeout=10).text
+    assert stammdaten.index("1. Schläge aus dem Flächenantrag") < stammdaten.index("2. Weinbaukartei")
+    assert "Noch sind keine Schläge vorhanden" in stammdaten
+    seite = requests.post(url + "/stammdaten?schlaege=1", auth=anmeldung, timeout=10,
+                          files={"datei": ("s.zip", SHAPEFILE)}, data={"antragsjahr": "2025"})
     assert seite.status_code == 200 and "Import: 3 Schläge" in seite.text
+    assert "Vorhandene Schläge (3)" in seite.text and "Am Berg" in seite.text
     lade_hoch(url, arbeitstag().jsonl())
     seite = requests.get(url + "/", auth=anmeldung, timeout=10,
                          params={"von": "2025-11-01", "bis": "2025-11-30"})
     assert "Am Berg" in seite.text and "schlepper1" in seite.text
-    fehler = requests.post(url + "/", auth=anmeldung, files={"datei": ("s.zip", b"x")}, timeout=10)
-    assert "kein gültiges ZIP" in fehler.text
+    fehler = requests.post(url + "/stammdaten?schlaege=1", auth=anmeldung, timeout=10,
+                           files={"datei": ("s.zip", b"x")})
+    assert fehler.status_code == 400 and "kein gültiges ZIP" in fehler.text
+    assert requests.post(url + "/", auth=anmeldung, timeout=10).status_code == 405
 
 
 def test_oberflaeche_lehnt_fremde_herkunft_ab(url):
-    antwort = requests.post(url + "/", auth=("admin", ADMIN), headers={"Origin": "https://boese.example"},
+    antwort = requests.post(url + "/stammdaten?schlaege=1", auth=("admin", ADMIN),
+                            headers={"Origin": "https://boese.example"},
                             files={"datei": ("s.zip", SHAPEFILE)}, timeout=10)
     assert antwort.status_code == 403
 
@@ -359,7 +367,7 @@ def test_oberflaeche_lehnt_fremde_herkunft_ab(url):
 def test_schlagnamen_werden_in_html_maskiert(url):
     boese = schreibe_zip([([RING_A], {"SCHLAGNR": "1", "SCHLAGBEZ": "<script>x</script>"})])
     importiere(url, daten=boese)
-    seite = requests.get(url + "/", auth=("admin", ADMIN), timeout=10)
+    seite = requests.get(url + "/stammdaten", auth=("admin", ADMIN), timeout=10)
     assert "<script>x</script>" not in seite.text
     assert "&lt;script&gt;" in seite.text
 
@@ -507,14 +515,20 @@ def test_zahlen_mit_komma_und_menue_fuer_das_handy(url):
     assert (komma(2.5), komma(2), komma(0.25, 2), komma(1.26, 1)) == ("2,5", "2", "0,25", "1,3")
     assert komma(None) == "" and komma("") == "" and komma("abc") == "abc"
     importiere(url)
-    seite = requests.get(f"{url}/", headers={**ADMIN_KOPF, "Accept": "text/html"}, timeout=10).text
-    assert '<td class="zahl">2,00</td>' in seite and "2.00" not in seite
+    kopf = {**ADMIN_KOPF, "Accept": "text/html"}
+    stammdaten = requests.get(f"{url}/stammdaten", headers=kopf, timeout=10).text
+    assert '<td class="zahl">2,00</td>' in stammdaten and "2.00" not in stammdaten
+    seite = requests.get(f"{url}/", headers=kopf, timeout=10).text
     # das Menü klappt auf dem Handy auf (ohne Skript) und nennt die aktuelle Seite
     assert 'class="menue-schalter"' in seite and '<label for="menue-auf" class="menue-knopf">' in seite
     assert "<b>Einsätze</b>" in seite
     for punkt in ("Einsätze", "Karte", "Pflanzenschutz", "Jahresbilanz", "Mittel", "BBCH-Stand",
-                  "Rebflächen", "Fahrer &amp; Geräte", "Schlepper", "Benutzer"):
+                  "Rebflächen", "Stammdaten"):
         assert f">{punkt}</a>" in seite, punkt
+    # was selten gebraucht wird, steht als Unterpunkt bei den Stammdaten
+    for punkt in ("Fahrer &amp; Geräte", "Schlepper", "Benutzer"):
+        assert f">{punkt}</a>" not in seite and f">{punkt}</a>" in stammdaten, punkt
+    assert "<b>Stammdaten</b>" in stammdaten and "<b>Schläge und Weinbaukartei</b>" in stammdaten
     kartei = requests.get(f"{url}/kartei", headers=ADMIN_KOPF, timeout=10).text
     assert "<b>Rebflächen</b>" in kartei
 

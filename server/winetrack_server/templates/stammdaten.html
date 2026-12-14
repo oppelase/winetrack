@@ -1,0 +1,75 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h2>Schläge und Weinbaukartei</h2>
+<p><small>Diese Daten liegen allem anderen zugrunde und ändern sich selten: die Schläge aus dem Flächenantrag (einmal im
+Jahr) und die Weinbaukartei (nach jeder Änderungsmeldung). Erst die Schläge, dann die Kartei: Die Rebflächen werden
+ihrem Schlag zugeordnet.</small></p>
+
+<h3 id="schlaege">1. Schläge aus dem Flächenantrag</h3>
+{% if ich.chef %}
+<form method="post" action="/stammdaten?schlaege=1" enctype="multipart/form-data">
+  <label>FIONA-Shapefile als ZIP <input type="file" name="datei" accept=".zip" required></label>
+  <label>Antragsjahr <input type="number" name="antragsjahr" value="{{ antragsjahr }}" min="2000" max="2100"></label>
+  <label>Feld Kennung <input name="feld_kennung" placeholder="automatisch"></label>
+  <label>Feld Name <input name="feld_name" placeholder="automatisch"></label>
+  <label><input type="checkbox" name="vorschau" checked> nur Vorschau</label>
+  <button>Hochladen</button>
+</form>
+<p><small>Erst mit Vorschau prüfen, ob Kennung und Name aus den richtigen Feldern kommen, dann ohne Haken importieren.
+Nach dem Import werden alle Tage neu ausgewertet.</small></p>
+{% else %}<p><small>Schläge importiert ein Konto mit der Rolle Chef.</small></p>{% endif %}
+{% if schlaege %}
+<details{{ " open" if schlaege|length <= 12 }}><summary>Vorhandene Schläge ({{ schlaege|length }})</summary>
+<div class="wrap"><table>
+  <tr><th>Jahr</th><th>Kennung</th><th>Name</th><th class="zahl">Fläche (ha)</th></tr>
+  {% for s in schlaege %}
+  <tr><td>{{ s.antragsjahr }}</td><td>{{ s.kennung }}</td><td>{{ s.name }}</td>
+      <td class="zahl">{{ s.flaeche_ha | komma(2) }}</td></tr>
+  {% endfor %}
+</table></div></details>
+{% else %}<p class="hinweis-box">Noch sind keine Schläge vorhanden.</p>{% endif %}
+
+<h3 id="einlesen">2. Weinbaukartei</h3>
+<p>{% if rebflaechen_anzahl %}Eingelesen: Weinbaukartei {{ kartei_jahr or "" }} mit {{ rebflaechen_anzahl }} Rebflächen
+(<a href="/kartei">Rebflächen ansehen</a>).{% else %}Noch keine Weinbaukartei eingelesen.{% endif %}</p>
+{% if vorschau %}
+<div class="hinweis-box" id="vorschau">
+  <p><b>Vorschau, noch nichts übernommen.</b> Weinbaukartei {{ vorschau.jahr or "" }}: {{ vorschau.zeilen }} Rebflächen,
+  bestockt {{ hektar(vorschau.bestockt_m2) }} ha{% if vorschau.summe_stimmt %}
+  (stimmt mit der im Anschreiben genannten Rebfläche überein){% endif %}.</p>
+  {% for w in vorschau.warnungen %}<p class="warn">Achtung: {{ w }}</p>{% endfor %}
+  <p>{{ vorschau.neu|length }} neu, {{ vorschau.geaendert|length }} geändert, {{ vorschau.entfallen|length }} nicht mehr
+  enthalten, {{ vorschau.unveraendert }} unverändert.</p>
+  {% if vorschau.neu %}<p><b>Neu:</b> {% for e in vorschau.neu[:40] %}{{ e.flurstueck }}{% if e.position > 1 %} (Pos. {{ e.position }}){% endif %}
+  {{ e.sorte or "unbestockt" }}{{ ", " if not loop.last }}{% endfor %}{% if vorschau.neu|length > 40 %} und {{ vorschau.neu|length - 40 }} weitere{% endif %}</p>{% endif %}
+  {% if vorschau.geaendert %}<p><b>Geändert:</b></p><ul>{% for e in vorschau.geaendert[:40] %}
+    <li>{{ e.flurstueck }}{% if e.position > 1 %} (Pos. {{ e.position }}){% endif %} {{ e.sorte or "unbestockt" }}:
+    {% if "sorte" in e.felder %}Sorte bisher {{ e.sorte_bisher or "unbestockt" }}{{ ", " if e.felder|length > 1 }}{% endif %}{{ e.klartext | replace("Sorte, ", "") | replace("Sorte", "") }}{% if not e.felder %}steht wieder in der Kartei{% endif %}
+    {% if "sorte" in e.felder and e.eigene_angaben %}<span class="warn">– eigene Angaben (Klon, Unterlage …) bitte danach prüfen</span>{% endif %}</li>
+  {% endfor %}</ul>{% if vorschau.geaendert|length > 40 %}<p>und {{ vorschau.geaendert|length - 40 }} weitere</p>{% endif %}{% endif %}
+  {% if vorschau.entfallen %}<p><b>Nicht mehr enthalten:</b> {% for e in vorschau.entfallen[:40] %}{{ e.flurstueck }}{% if e.position > 1 %} (Pos. {{ e.position }}){% endif %}
+  {{ e.sorte or "unbestockt" }}{{ ", " if not loop.last }}{% endfor %}{% if vorschau.entfallen|length > 40 %} und {{ vorschau.entfallen|length - 40 }} weitere{% endif %}</p>{% endif %}
+  {% if vorschau.teilung_entfaellt %}<p class="warn">Achtung: Bei Flurstück {{ vorschau.teilung_entfaellt | join(", ") }} ändert sich
+  die Kartei. Die Teilung auf der Karte wird dort aufgehoben und muss neu gezogen werden.</p>{% endif %}
+  <form method="post" action="/stammdaten" enctype="multipart/form-data">
+    <p><b>Passt alles?</b> Dann hier dieselbe Datei noch einmal auswählen und übernehmen.</p>
+    <label>Dieselbe PDF-Datei <input type="file" name="datei" accept="application/pdf,.pdf" required></label>
+    {% if vorschau.warnungen %}<label><input type="checkbox" name="bestaetigt" value="ja" required> trotz Warnung übernehmen</label>{% endif %}
+    <button name="aktion" value="einlesen">Diese Kartei jetzt übernehmen</button>
+  </form>
+</div>
+{% endif %}
+
+{% if ich.chef %}
+<form method="post" action="/stammdaten" enctype="multipart/form-data">
+  <label>Änderungsmeldung zur Weinbaukartei (PDF) <input type="file" name="datei" accept="application/pdf,.pdf" required></label>
+  <label><input type="checkbox" name="vorschau" value="ja" checked> nur Vorschau</label>
+  <label><input type="checkbox" name="bestaetigt" value="ja"> trotz Warnung übernehmen</label>
+  <button name="aktion" value="einlesen">Einlesen</button>
+</form>
+<p><small>Die PDF-Datei, wie sie vom Weinbauinstitut kommt (nicht eingescannt). Gespeichert werden nur die gelesenen
+  Zeilen, nicht die Datei. Eigene Angaben bleiben beim erneuten Einlesen erhalten. Teilungen bleiben, solange sich auf
+  dem Flurstück an den Rebflächen nichts ändert; die Vorschau nennt die betroffenen Flurstücke. Was in der neuen Kartei
+  fehlt, wird gekennzeichnet, nicht gelöscht.</small></p>
+{% else %}<p><small>Die Weinbaukartei liest ein Konto mit der Rolle Chef ein.</small></p>{% endif %}
+{% endblock %}

@@ -105,27 +105,4 @@ Hinweise: <b>ohne_geraet</b> = kein Geräte-Beacon erkannt (Batterie prüfen), <
       <td>{{ s.fahrer|sort|join(", ") }}</td></tr>
   {% else %}<tr><td colspan="6">Keine Fahrten im Zeitraum.</td></tr>{% endfor %}
 </table></div>
-
-{% if ich.chef %}
-<h2>Schläge importieren (FIONA-Shapefile als ZIP)</h2>
-<form method="post" enctype="multipart/form-data">
-  <label>ZIP-Datei <input type="file" name="datei" accept=".zip" required></label>
-  <label>Antragsjahr <input type="number" name="antragsjahr" value="{{ jahr }}" min="2000" max="2100"></label>
-  <label>Feld Kennung <input name="feld_kennung" placeholder="automatisch"></label>
-  <label>Feld Name <input name="feld_name" placeholder="automatisch"></label>
-  <label><input type="checkbox" name="vorschau" checked> nur Vorschau</label>
-  <button>Hochladen</button>
-</form>
-<p><small>Erst mit Vorschau prüfen, ob Kennung und Name aus den richtigen Feldern kommen,
-dann ohne Haken importieren. Nach dem Import werden alle Tage neu ausgewertet.</small></p>
-{% endif %}
-
-<h2>Vorhandene Schläge ({{ schlaege|length }})</h2>
-<div class="wrap"><table>
-  <tr><th>Jahr</th><th>Kennung</th><th>Name</th><th class="zahl">Fläche (ha)</th></tr>
-  {% for s in schlaege %}
-  <tr><td>{{ s.antragsjahr }}</td><td>{{ s.kennung }}</td><td>{{ s.name }}</td>
-      <td class="zahl">{{ s.flaeche_ha | komma(2) }}</td></tr>
-  {% endfor %}
-</table></div>
 {% endblock %}

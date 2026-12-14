@@ -7,42 +7,14 @@ und die Fläche. Dazu kommen die eigenen Angaben (Name, Klon, Unterlage, Zeilenb
 Flächenantrag bleiben, wie sie sind; Pflanzenschutz und Arbeitszeit laufen weiter je Schlag.</small></p>
 <p class="unternav"><a href="#liste">Liste</a> · <a href="#sorten">Sorten</a>
 {% if flaechen %} · <a href="/kartei/zeiten">Arbeitszeit je Sorte und Rebfläche</a> · <a href="/kartei.csv">Als CSV laden</a>{% endif %}
-{% if ich.chef %} · <a href="/pacht">Pachtverträge</a> · <a href="#einlesen">Weinbaukartei einlesen</a>{% endif %}</p>
+{% if ich.chef %} · <a href="/pacht">Pachtverträge</a> · <a href="/stammdaten#einlesen">Weinbaukartei einlesen</a>{% endif %}</p>
 
 {% if ich.chef and pacht_hinweise %}<p class="hinweis-box">{% for v in pacht_hinweise %}
 Pachtvertrag mit <b>{{ v.verpaechter }}</b> {{ "ist am" if v.abgelaufen else "endet am" }} {{ v.ende | datum }}{{ " abgelaufen" if v.abgelaufen }}{% if v.kuendigung %} (Kündigungsfrist: {{ v.kuendigung }}){% endif %}.
 <a href="/pacht/vertrag?id={{ v.id }}">Ansehen</a><br>{% endfor %}</p>{% endif %}
 
-{% if vorschau %}
-<div class="hinweis-box" id="vorschau">
-  <p><b>Vorschau, noch nichts übernommen.</b> Weinbaukartei {{ vorschau.jahr or "" }}: {{ vorschau.zeilen }} Rebflächen,
-  bestockt {{ hektar(vorschau.bestockt_m2) }} ha{% if vorschau.summe_stimmt %}
-  (stimmt mit der im Anschreiben genannten Rebfläche überein){% endif %}.</p>
-  {% for w in vorschau.warnungen %}<p class="warn">Achtung: {{ w }}</p>{% endfor %}
-  <p>{{ vorschau.neu|length }} neu, {{ vorschau.geaendert|length }} geändert, {{ vorschau.entfallen|length }} nicht mehr
-  enthalten, {{ vorschau.unveraendert }} unverändert.</p>
-  {% if vorschau.neu %}<p><b>Neu:</b> {% for e in vorschau.neu[:40] %}{{ e.flurstueck }}{% if e.position > 1 %} (Pos. {{ e.position }}){% endif %}
-  {{ e.sorte or "unbestockt" }}{{ ", " if not loop.last }}{% endfor %}{% if vorschau.neu|length > 40 %} und {{ vorschau.neu|length - 40 }} weitere{% endif %}</p>{% endif %}
-  {% if vorschau.geaendert %}<p><b>Geändert:</b></p><ul>{% for e in vorschau.geaendert[:40] %}
-    <li>{{ e.flurstueck }}{% if e.position > 1 %} (Pos. {{ e.position }}){% endif %} {{ e.sorte or "unbestockt" }}:
-    {% if "sorte" in e.felder %}Sorte bisher {{ e.sorte_bisher or "unbestockt" }}{{ ", " if e.felder|length > 1 }}{% endif %}{{ e.klartext | replace("Sorte, ", "") | replace("Sorte", "") }}{% if not e.felder %}steht wieder in der Kartei{% endif %}
-    {% if "sorte" in e.felder and e.eigene_angaben %}<span class="warn">– eigene Angaben (Klon, Unterlage …) bitte danach prüfen</span>{% endif %}</li>
-  {% endfor %}</ul>{% if vorschau.geaendert|length > 40 %}<p>und {{ vorschau.geaendert|length - 40 }} weitere</p>{% endif %}{% endif %}
-  {% if vorschau.entfallen %}<p><b>Nicht mehr enthalten:</b> {% for e in vorschau.entfallen[:40] %}{{ e.flurstueck }}{% if e.position > 1 %} (Pos. {{ e.position }}){% endif %}
-  {{ e.sorte or "unbestockt" }}{{ ", " if not loop.last }}{% endfor %}{% if vorschau.entfallen|length > 40 %} und {{ vorschau.entfallen|length - 40 }} weitere{% endif %}</p>{% endif %}
-  {% if vorschau.teilung_entfaellt %}<p class="warn">Achtung: Bei Flurstück {{ vorschau.teilung_entfaellt | join(", ") }} ändert sich
-  die Kartei. Die Teilung auf der Karte wird dort aufgehoben und muss neu gezogen werden.</p>{% endif %}
-  <form method="post" action="/kartei" enctype="multipart/form-data">
-    <p><b>Passt alles?</b> Dann hier dieselbe Datei noch einmal auswählen und übernehmen.</p>
-    <label>Dieselbe PDF-Datei <input type="file" name="datei" accept="application/pdf,.pdf" required></label>
-    {% if vorschau.warnungen %}<label><input type="checkbox" name="bestaetigt" value="ja" required> trotz Warnung übernehmen</label>{% endif %}
-    <button name="aktion" value="einlesen">Diese Kartei jetzt übernehmen</button>
-  </form>
-</div>
-{% endif %}
-
 {% if not flaechen %}
-<p class="hinweis-box">Noch keine Rebflächen. {% if ich.chef %}Bitte unten die Weinbaukartei einlesen.{% else %}Die
+<p class="hinweis-box">Noch keine Rebflächen. {% if ich.chef %}Bitte unter <a href="/stammdaten#einlesen">Stammdaten</a> die Weinbaukartei einlesen.{% else %}Die
 Weinbaukartei liest ein Konto mit der Rolle Chef ein.{% endif %}</p>
 {% else %}
 <p>Stand: Weinbaukartei {{ jahr or "" }} · bestockte Rebfläche <b>{{ hektar(bestockt_m2) }} ha</b>
@@ -205,17 +177,4 @@ document.querySelectorAll("svg.flurkarte").forEach(function (svg, nummer) {
 </script>
 {% endif %}
 
-{% if ich.chef %}
-<h3 id="einlesen">Weinbaukartei einlesen</h3>
-<form method="post" action="/kartei" enctype="multipart/form-data">
-  <label>Änderungsmeldung zur Weinbaukartei (PDF) <input type="file" name="datei" accept="application/pdf,.pdf" required></label>
-  <label><input type="checkbox" name="vorschau" value="ja" checked> nur Vorschau</label>
-  <label><input type="checkbox" name="bestaetigt" value="ja"> trotz Warnung übernehmen</label>
-  <button name="aktion" value="einlesen">Einlesen</button>
-  <small>Die PDF-Datei, wie sie vom Weinbauinstitut kommt (nicht eingescannt). Gespeichert werden nur die gelesenen
-  Zeilen, nicht die Datei. Eigene Angaben bleiben beim erneuten Einlesen erhalten. Teilungen bleiben, solange sich auf
-  dem Flurstück an den Rebflächen nichts ändert; die Vorschau nennt die betroffenen Flurstücke. Was in der neuen Kartei
-  fehlt, wird gekennzeichnet, nicht gelöscht.</small>
-</form>
-{% endif %}
 {% endblock %}

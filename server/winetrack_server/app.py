@@ -327,24 +327,10 @@ def erzeuge_app(cfg: Einstellungen) -> Starlette:
     # -------------------------------------------------------- Oberfläche
 
     async def oberflaeche(request: Request) -> Response:
-        # ansehen dürfen alle, Flächen importieren (POST) nur der Chef
-        absage = zugang.pruefe(request, nur_chef=request.method == "POST")
+        absage = zugang.pruefe(request)
         if absage is not None:
             return absage
         meldung = fehler = None
-        if request.method == "POST":
-            try:
-                ergebnis = await _import_aus_formular(request)
-                art = "Vorschau" if ergebnis["vorschau"] else "Import"
-                meldung = (
-                    f"{art}: {ergebnis['anzahl']} Schläge für {ergebnis['antragsjahr']}, "
-                    f"Koordinatensystem {ergebnis['koordinatensystem']}, "
-                    f"Kennung aus Feld {ergebnis['feld_kennung'] or '(Zeilennummer)'}, "
-                    f"Name aus Feld {ergebnis['feld_name'] or '(wie Kennung)'}. "
-                    f"Vorhandene Felder: {', '.join(ergebnis['felder'])}."
-                )
-            except (EingabeFehler, ShapefileFehler) as exc:
-                fehler = str(exc)
         heute = datetime.now(cfg.tz).date()
         von = request.query_params.get("von") or (heute - timedelta(days=13)).isoformat()
         bis = request.query_params.get("bis") or heute.isoformat()
@@ -380,7 +366,6 @@ def erzeuge_app(cfg: Einstellungen) -> Starlette:
             "fahrt_summen": list(fahrt_summen.values()),
             "fahrzeit_gesamt": sum(f["fahrzeit_s"] for f in fahrten),
             "summen": sorted(summen.values(), key=lambda s: (s["kennung"], s["arbeitsgang"])),
-            "schlaege": await run_in_threadpool(db.liste_schlaege),
             "von": von, "bis": bis, "meldung": meldung or request.query_params.get("info"),
             "fehler": fehler,
             "stunden": stunden, "jahr": heute.year, "version": __version__,
@@ -419,7 +404,7 @@ def erzeuge_app(cfg: Einstellungen) -> Starlette:
         return liste
 
     app = Starlette(lifespan=lebenszyklus, routes=[
-        Route("/", oberflaeche, methods=["GET", "POST"], name="oberflaeche"),
+        Route("/", oberflaeche, name="oberflaeche"),
         Route("/health", health),
         Route("/api/v1/logs", logs_hochladen, methods=["POST"]),
         Route("/api/v1/logger/beacons", logger_beacons),
@@ -436,7 +421,7 @@ def erzeuge_app(cfg: Einstellungen) -> Starlette:
         Mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static"),
         *konten_routen(db, cfg, zugang),
         *schlepper_routen(db, cfg, zugang),
-        *kartei_routen(db, cfg, zugang),
+        *kartei_routen(db, cfg, zugang, _import_aus_formular),
         *(avv_routen(db, cfg.avv, zugang, cfg.betriebsart) if cfg.avv is not None else []),
         *buero_routen(db, cfg, hintergrund, zugang),
         *feld_routen(db, cfg, hintergrund, ARBEITSGAENGE, zugang),

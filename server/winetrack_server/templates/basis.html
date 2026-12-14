@@ -19,21 +19,25 @@
       <button>Abmelden</button></form>{% endif %}
   </div>
   {% if ich %}
+  {# Unter "Stammdaten" liegt, was selten geändert wird; die Unterpunkte stehen über dem Inhalt. #}
+  {% set stamm = [("stammdaten", "/stammdaten", "Schläge und Weinbaukartei"), ("beacons", "/beacons", "Fahrer & Geräte")] %}
+  {% if ich.chef %}{% set stamm = stamm + [("schlepper", "/schlepper", "Schlepper"), ("benutzer", "/benutzer", "Benutzer")] %}{% endif %}
+  {% set oben = "stammdaten" if seite in ("stammdaten", "beacons", "schlepper", "benutzer") else seite %}
   {% set seiten = [("uebersicht", "/", "Einsätze"), ("karte", "/karte", "Karte"),
                    ("pflanzenschutz", "/pflanzenschutz", "Pflanzenschutz"), ("bilanz", "/bilanz", "Jahresbilanz"),
                    ("mittel", "/mittel", "Mittel"), ("bbch", "/bbch", "BBCH-Stand"), ("kartei", "/kartei", "Rebflächen"),
-                   ("beacons", "/beacons", "Fahrer & Geräte")] %}
-  {% if ich.chef %}{% set seiten = seiten + [("schlepper", "/schlepper", "Schlepper"), ("benutzer", "/benutzer", "Benutzer")] %}{% endif %}
+                   ("stammdaten", "/stammdaten", "Stammdaten")] %}
   {# Auf dem Handy klappt das Menü auf; am PC stehen alle Punkte nebeneinander. Ohne Skript. #}
   <input type="checkbox" id="menue-auf" class="menue-schalter" aria-label="Menü öffnen oder schließen">
   <label for="menue-auf" class="menue-knopf"><span class="menue-zeichen" aria-hidden="true"></span> Menü
-    <b>{% for kennung, _, name in seiten if kennung == seite %}{{ name }}{% endfor %}</b></label>
+    <b>{% for kennung, _, name in seiten if kennung == oben %}{{ name }}{% endfor %}</b></label>
   <nav>
-    {% for kennung, adresse, name in seiten %}<a href="{{ adresse }}" class="{{ 'aktiv' if seite == kennung }}">{{ name }}</a>
+    {% for kennung, adresse, name in seiten %}<a href="{{ adresse }}" class="{{ 'aktiv' if oben == kennung }}">{{ name }}</a>
     {% endfor %}
   </nav>{% endif %}
 </header>
 <div class="inhalt">
+{% if ich and oben == "stammdaten" %}<p class="unternav stamm">{% for kennung, adresse, name in stamm %}{% if kennung == seite %}<b>{{ name }}</b>{% else %}<a href="{{ adresse }}">{{ name }}</a>{% endif %}{{ " · " if not loop.last }}{% endfor %}</p>{% endif %}
 {# Meldungen zum Betrieb sieht nur, wer angemeldet ist #}
 {% set st = request.app.state.hintergrund.status() if ich else none %}
 {% if st %}

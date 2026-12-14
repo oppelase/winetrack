@@ -23,6 +23,7 @@ import math
 import re
 import threading
 import time
+from collections.abc import Awaitable, Callable
 from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
@@ -51,6 +52,7 @@ from .flurstuecke import (
 from .geo import Polygon
 from .kartei import BESITZFORMEN, MAX_PDF, KarteiFehler, flurstueck_text, lies_pdf
 from .rebzeiten import zeiten_je_rebflaeche
+from .shapefile_io import ShapefileFehler
 from .zugang import VORLAGEN, Zugang, datum_de, stunden
 
 MAX_VERTRAG = 15 * 1024 * 1024
@@ -254,7 +256,9 @@ async def lies_upload(datei: UploadFile, grenze: int) -> bytes:
     return b"".join(teile)
 
 
-def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Route]:
+def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang,
+                  importiere_schlaege: Callable[[Request], Awaitable[dict]]) -> list[Route]:
+    """``importiere_schlaege`` liest das Shapefile des Flächenantrags aus dem Formular."""
     lader = FlurstueckLader(db, cfg)
 
     def heute() -> date:
@@ -430,22 +434,48 @@ def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
     async def uebersicht(request: Request) -> Response:
         ich = zugang.benutzer(request)
         assert ich is not None
-        fehler = vorschau = None
-        if request.method == "POST":
-            if int(request.headers.get("content-length") or 0) > MAX_PDF + 100_000:
-                return fehlerseite(request, "Die Datei ist zu groß (höchstens 20 MB).", 413)
+        if request.method == "POST":  # der Knopf "Noch einmal versuchen" für die Umrisse
+            lader.starte()
+            return RedirectResponse("/kartei", status_code=303)
+        werte = await run_in_threadpool(uebersicht_werte, ich.chef)
+        werte.update(meldung=request.query_params.get("info"))
+        return seite(request, "kartei.html", werte)
+
+    # ---------------------------------------------------------- Stammdaten
+
+    async def kartei_aus_formular(request: Request) -> tuple[dict, bool]:
+        """Liest die hochgeladene Weinbaukartei; liefert das Ergebnis und ob es nur eine
+        Vorschau war."""
+        if int(request.headers.get("content-length") or 0) > MAX_PDF + 100_000:
+            raise EingabeFehler("Die Datei ist zu groß (höchstens 20 MB).")
+        async with request.form(max_files=1, max_fields=10) as f:
+            datei = f.get("datei")
+            inhalt = None if datei is None or isinstance(datei, str) \
+                else await lies_upload(datei, MAX_PDF)
+            nur_vorschau = str(f.get("vorschau") or "") == "ja"
+            bestaetigt = str(f.get("bestaetigt") or "") == "ja"
+        return await run_in_threadpool(lies_kartei, inhalt, nur_vorschau, bestaetigt), nur_vorschau
+
+    @zugang.schutz(chef_aendert=True)
+    async def stammdaten(request: Request) -> Response:
+        """Was selten geändert wird und allem anderen zugrunde liegt: die Schläge aus dem
+        Flächenantrag und die Weinbaukartei."""
+        fehler = vorschau = meldung = None
+        if request.method == "POST" and request.query_params.get("schlaege"):
             try:
-                async with request.form(max_files=1, max_fields=10) as f:
-                    aktion = str(f.get("aktion") or "")
-                    datei = f.get("datei")
-                    inhalt = None if datei is None or isinstance(datei, str) \
-                        else await lies_upload(datei, MAX_PDF)
-                    nur_vorschau = str(f.get("vorschau") or "") == "ja"
-                    bestaetigt = str(f.get("bestaetigt") or "") == "ja"
-                if aktion == "flurstuecke":
-                    lader.starte()
-                    return RedirectResponse("/kartei", status_code=303)
-                ergebnis = await run_in_threadpool(lies_kartei, inhalt, nur_vorschau, bestaetigt)
+                e = await importiere_schlaege(request)
+            except (EingabeFehler, ShapefileFehler) as exc:
+                fehler = str(exc)
+            else:
+                meldung = (
+                    f"{'Vorschau' if e['vorschau'] else 'Import'}: {e['anzahl']} Schläge für "
+                    f"{e['antragsjahr']}, Koordinatensystem {e['koordinatensystem']}, "
+                    f"Kennung aus Feld {e['feld_kennung'] or '(Zeilennummer)'}, "
+                    f"Name aus Feld {e['feld_name'] or '(wie Kennung)'}. "
+                    f"Vorhandene Felder: {', '.join(e['felder'])}.")
+        elif request.method == "POST":
+            try:
+                ergebnis, nur_vorschau = await kartei_aus_formular(request)
             except (KarteiFehler, EingabeFehler) as exc:
                 fehler = str(exc)
             else:
@@ -463,9 +493,19 @@ def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
                                  + ", ".join(ergebnis["teilung_entfaellt"])
                                  + " (dort hat sich die Kartei geändert).")
                     return RedirectResponse("/kartei?info=" + quote(text), status_code=303)
-        werte = await run_in_threadpool(uebersicht_werte, ich.chef)
-        werte.update(fehler=fehler, vorschau=vorschau, meldung=request.query_params.get("info"))
-        return seite(request, "kartei.html", werte, 400 if fehler else 200)
+
+        def werte() -> dict:
+            flaechen = [r for r in db.liste_rebflaechen() if r["in_kartei"]]
+            return {"seite": "stammdaten", "schlaege": db.liste_schlaege(),
+                    "antragsjahr": heute().year, "rebflaechen_anzahl": len(flaechen),
+                    "kartei_jahr": max((r["kartei_jahr"] or 0 for r in flaechen),
+                                       default=0) or None,
+                    "hektar": hektar,
+                    "fehler": fehler, "vorschau": vorschau,
+                    "meldung": meldung or request.query_params.get("info")}
+
+        return seite(request, "stammdaten.html", await run_in_threadpool(werte),
+                     400 if fehler else 200)
 
     @zugang.schutz()
     async def stand(request: Request) -> Response:
@@ -1110,6 +1150,7 @@ def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
 
     return [
         Route("/kartei", uebersicht, methods=["GET", "POST"]),
+        Route("/stammdaten", stammdaten, methods=["GET", "POST"]),
         Route("/kartei.csv", als_csv),
         Route("/kartei/zeiten", zeiten),
         Route("/kartei/zeiten.csv", zeiten_csv),

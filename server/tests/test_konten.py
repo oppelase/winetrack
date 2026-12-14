@@ -309,7 +309,14 @@ def test_buero_darf_arbeiten_aber_nicht_verwalten(konten, tmp_path):
                  "/konto", "/api/v1/einsaetze", "/api/v1/pflanzenschutz.csv"):
         assert buero.get(url + pfad, timeout=10).status_code == 200, pfad
     start = buero.get(f"{url}/", timeout=10).text
-    assert "Schläge importieren" not in start and "Festschreiben" not in start
+    assert "Festschreiben" not in start
+    # Stammdaten sieht das Büro, ändern kann es dort nichts
+    stammdaten = buero.get(f"{url}/stammdaten", timeout=10).text
+    assert "Hochladen" not in stammdaten and "Einlesen</button>" not in stammdaten
+    assert 'href="/beacons"' in stammdaten and 'href="/benutzer"' not in stammdaten
+    for ziel in ("/stammdaten?schlaege=1", "/stammdaten"):
+        assert buero.post(url + ziel, timeout=10, headers={"Origin": url},
+                          files={"datei": ("s.zip", b"x")}).status_code == 403, ziel
     assert 'href="/benutzer"' not in start
     assert "nur ein Konto mit der Rolle Chef" in buero.get(f"{url}/beacons", timeout=10).text
     # Büroarbeit geht
@@ -321,7 +328,7 @@ def test_buero_darf_arbeiten_aber_nicht_verwalten(konten, tmp_path):
     verboten = [
         ("post", "/benutzer", {"aktion": "anlegen", "name": "Neu", "rolle": "chef",
                                "passwort": CHEF_PW}),
-        ("post", "/", {}),
+        ("post", "/stammdaten?schlaege=1", {}),
         ("post", "/api/v1/schlaege/import", {}),
         ("post", "/api/v1/auswertung/neu", {}),
         ("post", "/auswertung", {"aktion": "festschreiben", "bis": "2026-01-31"}),
@@ -336,7 +343,15 @@ def test_buero_darf_arbeiten_aber_nicht_verwalten(konten, tmp_path):
 
     chef = angemeldet(url, "Anna", CHEF_PW)
     start = chef.get(f"{url}/", timeout=10).text
-    assert "Schläge importieren" in start and 'href="/benutzer"' in start
+    assert '<a href="/stammdaten" class="">Stammdaten</a>' in start
+    stammdaten = chef.get(f"{url}/stammdaten", timeout=10).text
+    for text in ("Hochladen", "Einlesen</button>", 'href="/benutzer"', 'href="/schlepper"',
+                 '<a href="/stammdaten" class="aktiv">Stammdaten</a>'):
+        assert text in stammdaten, text
+    # Fahrer & Geräte, Schlepper und Benutzer gehören zu "Stammdaten"
+    for pfad in ("/beacons", "/schlepper", "/benutzer"):
+        assert '<a href="/stammdaten" class="aktiv">Stammdaten</a>' in chef.get(
+            url + pfad, timeout=10).text, pfad
     antwort = chef.post(f"{url}/auswertung", data={"aktion": "festschreiben",
                         "bis": "2026-01-31"}, timeout=10, allow_redirects=False)
     assert antwort.status_code == 303

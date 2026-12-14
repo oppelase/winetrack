@@ -394,7 +394,8 @@ Danach zeigt die Oberfläche drei Einsätze, einer davon mit Mittagspause.
 
 ### FIONA-Flächen importieren
 
-In der Oberfläche das Shapefile als ZIP hochladen (`.shp`, `.dbf`, `.prj`),
+Unter `Stammdaten` ("1. Schläge aus dem Flächenantrag", über der Weinbaukartei) das
+Shapefile als ZIP hochladen (`.shp`, `.dbf`, `.prj`),
 zuerst mit Haken bei "nur Vorschau". Die Vorschau zeigt die vorhandenen Felder
 und aus welchem Feld Kennung und Name genommen werden. Passt die automatische
 Wahl nicht, die Feldnamen von Hand eintragen. Unterstützt werden ETRS89/UTM 32N
@@ -410,7 +411,7 @@ gilt nach Änderungen an Fahrern und Geräten und für "neu auswerten".
 
 Ablauf im Büro, alles über die Oberfläche:
 
-1. **Fahrer & Geräte:** Beacon der Spritze als Gerät mit Arbeitsgang "Pflanzenschutz"
+1. **Fahrer & Geräte** (unter `Stammdaten`): Beacon der Spritze als Gerät mit Arbeitsgang "Pflanzenschutz"
    eintragen, die Fahrer-Beacons mit Namen. Die Logger holen sich die Adressen selbst
    vom Server. Wechselt ein Beacon den Besitzer, dieselbe Adresse mit neuem Namen und
    "gültig ab" eintragen; ältere Einsätze behalten dann den bisherigen Namen.
@@ -505,7 +506,7 @@ gemeinschaftlichen Weinbaukartei geführt werden: je Flurstück Sorte, Pflanzjah
 Besitzform. Die Schläge aus dem Flächenantrag bleiben daneben unverändert; Arbeitszeit
 und Pflanzenschutz werden weiter je Schlag gezählt.
 
-1. **Weinbaukartei einlesen** (Chef): die "Änderungsmeldung zur Fortführung der
+1. **Weinbaukartei einlesen** (Chef, unter `Stammdaten`): die "Änderungsmeldung zur Fortführung der
    gemeinschaftlichen Weinbaukartei" als PDF hochladen, so wie sie vom Weinbauinstitut
    kommt (Baden-Württemberg; nicht eingescannt). Zuerst mit "nur Vorschau": Sie zeigt, wie
    viele Rebflächen gelesen wurden und ob ihre Summe zur im Anschreiben genannten
