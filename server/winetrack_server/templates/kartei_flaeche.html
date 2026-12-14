@@ -45,6 +45,27 @@
 {% if bio_stand.art %}<p><span class="bio {{ bio_stand.art }}">{{ "Bio" if bio_stand.art == "bio" else "Umstellung" }}</span>
 {{ bio_stand.text }}.</p>{% endif %}
 
+<h3 id="arbeitszeit">Arbeitszeit {{ jahr }}</h3>
+<p><a href="/kartei/flaeche?id={{ r.id }}&amp;jahr={{ jahr - 1 }}#arbeitszeit">◀ {{ jahr - 1 }}</a>
+{% if jahr < dieses_jahr %} · <a href="/kartei/flaeche?id={{ r.id }}&amp;jahr={{ jahr + 1 }}#arbeitszeit">{{ jahr + 1 }} ▶</a>{% endif %}</p>
+{% if zeiten.je_flaeche %}
+<div class="wrap"><table class="zeiten">
+  <tr><th>Arbeitsgang</th><th class="zahl">Zeit (h:mm)</th><th class="zahl">h je ha</th></tr>
+  {% for z in zeiten.je_flaeche %}<tr><td>{{ z.arbeitsgang }}</td>
+    <td class="zahl">{{ stunden(z.s) }}{% if z.geschaetzt_s > 60 %}<br><small>davon {{ stunden(z.geschaetzt_s) }} geschätzt</small>{% endif %}</td>
+    <td class="zahl">{{ z.h_je_ha | komma(1) if z.h_je_ha is not none else "–" }}</td></tr>{% endfor %}
+  <tr class="summe"><th>Zusammen</th><th class="zahl">{{ stunden(zeiten.gesamt_s) }}</th><th></th></tr>
+</table></div>
+<details><summary>Aus welchen Einsätzen ({{ zeiten.einzeln | length }})</summary>
+<div class="wrap"><table class="zeiten">
+  <tr><th>Tag</th><th>Arbeitsgang</th><th class="nur-breit">Schlepper</th><th class="zahl">Zeit (h:mm)</th><th>Zuordnung</th></tr>
+  {% for z in zeiten.einzeln %}<tr><td><a href="/?von={{ z.tag }}&amp;bis={{ z.tag }}" title="Einsätze dieses Tages">{{ z.datum }}</a></td>
+    <td>{{ z.arbeitsgang }}</td><td class="nur-breit">{{ z.device }}</td><td class="zahl">{{ stunden(z.s) }}</td><td>{{ z.art }}</td></tr>{% endfor %}
+</table></div></details>
+{% else %}<p><small>{{ jahr }} keine Arbeitszeit auf dieser Rebfläche.</small></p>{% endif %}
+<p><a class="knopf" href="/einsatz?rebflaeche={{ r.id }}">Einsatz von Hand eintragen</a>
+  <a href="/kartei/zeiten?von={{ jahr }}-01-01&amp;bis={{ jahr }}-12-31">Arbeitszeit je Sorte und Rebfläche</a></p>
+
 <h3>Eigene Angaben</h3>
 {% if ich.chef %}
 <form method="post" action="/kartei/flaeche?id={{ r.id }}">

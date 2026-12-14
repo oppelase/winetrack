@@ -161,6 +161,16 @@ def aus_shapely(geometrie: BaseGeometry) -> list[Polygon]:
     return ergebnis
 
 
+def polygone_aus_text(text: str | None) -> list[Polygon]:
+    """Die in der Datenbank als JSON gespeicherten Polygone."""
+    return [Polygon.aus_json(p) for p in json.loads(text)] if text else []
+
+
+def gestalt(r: dict) -> list[Polygon]:
+    """Der Umriss einer Rebfläche: ihr Teil des Flurstücks oder das ganze Flurstück."""
+    return polygone_aus_text(r["geometrie"]) or polygone_aus_text(r.get("flurstueck_geometrie"))
+
+
 def flaeche_m2(polygone: list[Polygon]) -> float:
     return sum(p.flaeche() for p in polygone)
 

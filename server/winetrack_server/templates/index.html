@@ -5,6 +5,7 @@
   <label>Bis <input type="date" name="bis" value="{{ bis }}"></label>
   <button>Anzeigen</button>
   <a href="/api/v1/einsaetze.csv?von={{ von }}&amp;bis={{ bis }}">Als CSV laden</a>
+  · <a href="/kartei/zeiten?von={{ von }}&amp;bis={{ bis }}">Arbeitszeit je Sorte und Rebfläche</a>
 </form>
 
 {% if pacht_hinweise %}<p class="hinweis-box">{% for v in pacht_hinweise %}

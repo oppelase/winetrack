@@ -6,7 +6,7 @@
 und die Fläche. Dazu kommen die eigenen Angaben (Name, Klon, Unterlage, Zeilenbreite …). Die Schläge aus dem
 Flächenantrag bleiben, wie sie sind; Pflanzenschutz und Arbeitszeit laufen weiter je Schlag.</small></p>
 <p class="unternav"><a href="#liste">Liste</a> · <a href="#sorten">Sorten</a>
-{% if flaechen %} · <a href="/kartei.csv">Als CSV laden</a>{% endif %}
+{% if flaechen %} · <a href="/kartei/zeiten">Arbeitszeit je Sorte und Rebfläche</a> · <a href="/kartei.csv">Als CSV laden</a>{% endif %}
 {% if ich.chef %} · <a href="/pacht">Pachtverträge</a> · <a href="#einlesen">Weinbaukartei einlesen</a>{% endif %}</p>
 
 {% if ich.chef and pacht_hinweise %}<p class="hinweis-box">{% for v in pacht_hinweise %}

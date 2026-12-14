@@ -24,12 +24,20 @@ from .dienste import (
     wieder_automatisch,
 )
 from .hintergrund import Hintergrund
+from .kartei import flurstueck_text
 from .ps_dienst import NACHT_MAX_H
+from .rebzeiten import haupt_schlaege, liegt_im_schlag, zeiten_je_rebflaeche
 from .zugang import VORLAGEN, Zugang, datum_de, stunden
 
 FARBEN = ("#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2")
 MAX_KARTENPUNKTE = 6000
 _NAME = re.compile(r"[A-Za-z0-9_-]{1,40}")
+
+
+def nummer(text: str | None, stellen: int = 9) -> int | None:
+    """Eine Nummer aus Formular oder Adresse; Unsinn und Überlängen ergeben nichts."""
+    return int(text) if text and text.isascii() and text.isdigit() and len(text) <= stellen \
+        else None
 
 
 def karten_daten(db: Datenbank, cfg: Einstellungen, device: str, tag: str) -> dict:
@@ -162,12 +170,32 @@ def feld_routen(db: Datenbank, cfg: Einstellungen, hintergrund: Hintergrund,
         except ValueError:
             jahr = heute().year
         fest = db.merker(FEST_BIS) or ""
+        # die Rebflächen nach Schlag geordnet; eine früher gewählte bleibt wählbar, auch
+        # wenn sie in der neuen Kartei fehlt
+        flaechen = [r for r in db.liste_rebflaechen()
+                    if r["in_kartei"] or str(r["id"]) == f.get("rebflaeche_id")]
+        schlaege = db.schlaege_fuer_auswahl(jahr)
+        zu_schlag = haupt_schlaege(db, flaechen, jahr) if flaechen else {}
+        gruppen: dict[int | None, list[dict]] = {}
+        for r in flaechen:
+            gruppen.setdefault(zu_schlag.get(r["id"]), []).append({"id": r["id"], "text": (
+                f"{r['sorte'] or 'unbestockt'} · {flurstueck_text(r['zaehler'], r['nenner'])}"
+                + (f" Pos. {r['position']}" if r["position"] > 1 else "") + f" · {r['ort']}"
+                + (f" · {r['name']}" if r["name"] else "")
+                + ("" if r["in_kartei"] else " (nicht mehr in der Kartei)"))})
+        rebflaechen = [{"schlag_id": s["id"], "titel": f"Schlag {s['kennung']} {s['name']}".strip(),
+                        "flaechen": gruppen.pop(s["id"])} for s in schlaege if s["id"] in gruppen]
+        rest = [x for liste in gruppen.values() for x in liste]
+        if rest:
+            rebflaechen.append({"schlag_id": "", "titel": "in keinem Schlag dieses Jahres",
+                                "flaechen": rest})
         return {
+            "rebflaechen": rebflaechen,
             "seite": "uebersicht", "f": f, "fehler": fehler, "handarbeit": HANDARBEIT,
             "festgeschrieben": bool(fest) and (f.get("datum") or "") <= fest,
             "fest_bis": fest,
             "schlepper": [*schlepper(), HANDARBEIT], "arbeitsgaenge": arbeitsgaenge,
-            "schlaege": db.schlaege_fuer_auswahl(jahr),
+            "schlaege": schlaege,
         }
 
     def pruefe_nicht_festgeschrieben(device: str, tag: date, bisher: int | None) -> None:
@@ -184,14 +212,45 @@ def feld_routen(db: Datenbank, cfg: Einstellungen, hintergrund: Hintergrund,
                 f"Bis {datum_de(fest)} ist festgeschrieben. Diese Tage kann nur der Chef "
                 "ändern oder neu auswerten lassen.")
 
+    def pruefe_rebflaeche(wahl: str, schlag_id: int, device: str, bisher: int | None,
+                          jahr: int) -> int:
+        """Die gewählte Rebfläche muss es geben und sie muss im Schlag liegen."""
+        rebflaeche = db.rebflaeche(nummer(wahl) or 0)
+        if rebflaeche is not None and not rebflaeche["in_kartei"]:
+            # fehlt sie in der neuen Kartei, darf ein alter Einsatz sie behalten
+            alt = db.finde_einsatz(device, bisher) if bisher is not None else None
+            if alt is None or alt.get("rebflaeche_id") != rebflaeche["id"]:
+                rebflaeche = None
+        if rebflaeche is None:
+            raise EingabeFehler("Die gewählte Rebfläche gibt es nicht (mehr).")
+        if liegt_im_schlag(db, rebflaeche, schlag_id) is False:
+            passend = db.schlag(haupt_schlaege(db, [rebflaeche], jahr).get(rebflaeche["id"], 0))
+            raise EingabeFehler(
+                "Die gewählte Rebfläche liegt nicht in diesem Schlag"
+                + (f", sondern in Schlag {passend['kennung']} {passend['name']}".rstrip()
+                   if passend is not None else "")
+                + ". Bitte den Schlag anpassen oder bei Rebfläche \"nicht festgelegt\" wählen.")
+        return int(rebflaeche["id"])
+
     @geschuetzt
     async def einsatz(request: Request) -> Response:
         if request.method == "GET":
             q = request.query_params
             f = {"device": q.get("device") or HANDARBEIT, "datum": q.get("tag") or
                  heute().isoformat(), "bisher": "", "schlag_id": "", "beginn": "", "ende": "",
-                 "fahrer": "", "geraet": "", "arbeitsgang": "", "bemerkung": ""}
-            if q.get("zeit", "").isdigit():
+                 "fahrer": "", "geraet": "", "arbeitsgang": "", "bemerkung": "",
+                 "rebflaeche_id": "", "von_rebflaeche": ""}
+            date.fromisoformat(f["datum"])
+            if nummer(q.get("rebflaeche")) is not None:
+                # von der Seite einer Rebfläche: sie und ihr Schlag sind schon gewählt
+                rebflaeche = await run_in_threadpool(db.rebflaeche, nummer(q["rebflaeche"]) or 0)
+                if rebflaeche is not None and rebflaeche["in_kartei"]:
+                    f["rebflaeche_id"] = f["von_rebflaeche"] = str(rebflaeche["id"])
+                    schlag = (await run_in_threadpool(
+                        haupt_schlaege, db, [rebflaeche], date.fromisoformat(f["datum"]).year)
+                              ).get(rebflaeche["id"])
+                    f["schlag_id"] = str(schlag) if schlag is not None else ""
+            if nummer(q.get("zeit"), 12) is not None:
                 alt = await run_in_threadpool(db.finde_einsatz, f["device"], int(q["zeit"]))
                 if alt is None:
                     return JSONResponse({"fehler": "Zu dieser Zeit gibt es keinen Einsatz "
@@ -202,13 +261,14 @@ def feld_routen(db: Datenbank, cfg: Einstellungen, hintergrund: Hintergrund,
                     schlag_id=str(alt["schlag_id"]), beginn=start.strftime("%H:%M:%S"),
                     ende=datetime.fromtimestamp(alt["ende"], cfg.tz).strftime("%H:%M:%S"),
                     fahrer=alt["fahrer"] or "", geraet=alt["geraet"] or "",
-                    arbeitsgang=alt["arbeitsgang"], bemerkung=alt["bemerkung"])
-            date.fromisoformat(f["datum"])
+                    arbeitsgang=alt["arbeitsgang"], bemerkung=alt["bemerkung"],
+                    rebflaeche_id=str(alt.get("rebflaeche_id") or ""))
             return seite(request, "einsatz.html", await run_in_threadpool(einsatz_werte, f))
 
         f = await formular(request)
         device, aktion = f.get("device", ""), f.get("aktion", "speichern")
-        bisher = int(f["bisher"]) if f.get("bisher", "").isdigit() else None
+        bisher = nummer(f.get("bisher"), 12)
+        rebflaeche_id = None
         try:
             if device != HANDARBEIT and device not in await run_in_threadpool(schlepper):
                 raise EingabeFehler("Unbekannter Schlepper.")
@@ -228,7 +288,8 @@ def feld_routen(db: Datenbank, cfg: Einstellungen, hintergrund: Hintergrund,
                         loesche_einsatz_von_hand, db, cfg, device, bisher):
                     raise EingabeFehler("Der Einsatz wurde nicht gefunden.")
             else:
-                if not f.get("schlag_id", "").isdigit():
+                schlag_id = nummer(f.get("schlag_id"))
+                if schlag_id is None:
                     raise EingabeFehler("Bitte einen Schlag auswählen.")
                 try:
                     beginn = datetime.combine(tag, time.fromisoformat(f.get("beginn", "")), cfg.tz)
@@ -241,15 +302,27 @@ def feld_routen(db: Datenbank, cfg: Einstellungen, hintergrund: Hintergrund,
                         raise EingabeFehler(
                             "Das Ende muss nach dem Beginn liegen (über Mitternacht höchstens "
                             f"{NACHT_MAX_H} Stunden).")
-                await run_in_threadpool(lambda: speichere_einsatz_von_hand(
-                    db, cfg, device=device, tag=tag.isoformat(), schlag_id=int(f["schlag_id"]),
-                    start=beginn.timestamp(), ende=ende.timestamp(), fahrer=f.get("fahrer", ""),
-                    geraet=f.get("geraet", ""), arbeitsgang=f.get("arbeitsgang", ""),
-                    bemerkung=f.get("bemerkung", ""), bisher=bisher))
+                if f.get("rebflaeche_id"):
+                    # freiwillig: die Arbeitszeit zählt dann ganz für diese Rebfläche
+                    rebflaeche_id = await run_in_threadpool(
+                        pruefe_rebflaeche, f["rebflaeche_id"], schlag_id, device, bisher, tag.year)
+                await run_in_threadpool(
+                    speichere_einsatz_von_hand, db, cfg, device=device, tag=tag.isoformat(),
+                    schlag_id=schlag_id, start=beginn.timestamp(), ende=ende.timestamp(),
+                    fahrer=f.get("fahrer", ""), geraet=f.get("geraet", ""),
+                    arbeitsgang=f.get("arbeitsgang", ""), bemerkung=f.get("bemerkung", ""),
+                    bisher=bisher, rebflaeche_id=rebflaeche_id)
         except EingabeFehler as exc:
             daten = await run_in_threadpool(einsatz_werte, f, str(exc))
             return seite(request, "einsatz.html", daten, status=400)
-        return RedirectResponse(f"/?von={tag.isoformat()}&bis={tag.isoformat()}", status_code=303)
+        if aktion == "weiter":  # gleich den nächsten Einsatz eintragen
+            ziel = f"/einsatz?tag={tag.isoformat()}&device={quote(device)}" + (
+                f"&rebflaeche={rebflaeche_id}" if rebflaeche_id else "")
+        elif rebflaeche_id and nummer(f.get("von_rebflaeche")) == rebflaeche_id:
+            ziel = f"/kartei/flaeche?id={rebflaeche_id}&jahr={tag.year}"  # zurück zur Rebfläche
+        else:
+            ziel = f"/?von={tag.isoformat()}&bis={tag.isoformat()}"
+        return RedirectResponse(ziel, status_code=303)
 
     # ---------------------------------- neu auswerten und festschreiben
 
@@ -260,6 +333,9 @@ def feld_routen(db: Datenbank, cfg: Einstellungen, hintergrund: Hintergrund,
             bis = f.get("bis", "")
             if bis:
                 date.fromisoformat(bis)
+                # was festgeschrieben wird, behält seine Verteilung auf die Rebflächen: jetzt
+                # für alle Tage bis dahin berechnen und speichern
+                await run_in_threadpool(zeiten_je_rebflaeche, db, cfg, None, bis)
             await run_in_threadpool(db.setze_merker, FEST_BIS, bis or None)
             text = (f"Bis {datum_de(bis)} festgeschrieben." if bis else
                     "Festschreibung aufgehoben.")

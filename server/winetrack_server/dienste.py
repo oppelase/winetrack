@@ -357,7 +357,7 @@ def _fahrten_neu(db: Datenbank, cfg: Einstellungen, device: str, tag: str) -> No
 def speichere_einsatz_von_hand(
     db: Datenbank, cfg: Einstellungen, *, device: str, tag: str, schlag_id: int, start: float,
     ende: float, fahrer: str = "", geraet: str = "", arbeitsgang: str = "", bemerkung: str = "",
-    bisher: float | None = None,
+    bisher: float | None = None, rebflaeche_id: int | None = None,
 ) -> int:
     """Legt einen Einsatz von Hand an oder ändert den, der zum Zeitpunkt ``bisher`` lief.
 
@@ -369,9 +369,10 @@ def speichere_einsatz_von_hand(
         raise EingabeFehler("Bitte einen Schlag auswählen.")
     if ende <= start:
         raise EingabeFehler("Das Ende muss nach dem Beginn liegen.")
+    alt = db.finde_einsatz(device, bisher) if bisher is not None else None
     if device != HANDARBEIT:  # bei Handarbeit arbeiten mehrere Leute gleichzeitig
         for z in db.einsaetze_im_zeitraum(device, start, ende):
-            if bisher is not None and z["start"] <= bisher <= z["ende"]:
+            if alt is not None and z["id"] == alt["id"]:
                 continue  # der Einsatz, der gerade geändert wird
             von, bis = (datetime.fromtimestamp(z[k], cfg.tz).strftime("%H:%M")
                         for k in ("start", "ende"))
@@ -381,7 +382,6 @@ def speichere_einsatz_von_hand(
                 "Stellen zugleich sein: bitte die Zeiten anpassen oder zuerst den anderen "
                 "Einsatz ändern.")
     db.setze_tag_manuell(device, tag)
-    alt = db.finde_einsatz(device, bisher) if bisher is not None else None
     voll = db.beacons_am(tag)
     punkte = [] if device == HANDARBEIT else db.lade_punkte(device, start, ende + 0.001)
     e = kennzahlen_im_zeitraum(punkte, start, ende, cfg.parameter,
@@ -395,7 +395,8 @@ def speichere_einsatz_von_hand(
     e.arbeitsgang = arbeitsgang or arbeitsgang_fuer(e.geraet, voll)
     # Fehlende Beacons sind bei einem von Hand geprüften Einsatz kein Hinweis mehr wert.
     e.hinweise = [h for h in e.hinweise if not h.startswith("ohne_")] + ["von_hand"]
-    einsatz_id = db.speichere_einsatz(alt["id"] if alt else None, device, tag, e, bemerkung)
+    einsatz_id = db.speichere_einsatz(alt["id"] if alt else None, device, tag, e, bemerkung,
+                                      rebflaeche_id)
     if alt and alt["tag"] != tag:
         _fahrten_neu(db, cfg, device, alt["tag"])
     _fahrten_neu(db, cfg, device, tag)

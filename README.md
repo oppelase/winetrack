@@ -550,9 +550,34 @@ und Pflanzenschutz werden weiter je Schlag gezählt.
 Die Liste lässt sich durchsuchen, filtern und als CSV laden (`/kartei.csv`; Besitzform und
 Verpächter nur für den Chef).
 
-Noch nicht enthalten: die Auswertung der Arbeitszeit je Rebfläche und Sorte. Auf einem
-Server für mehrere Betriebe nennt der Vertrag zur Auftragsverarbeitung die Daten der
-Verpächter; nach diesem Update stimmt jeder Betrieb der neuen Fassung einmal zu.
+**Arbeitszeit je Sorte und Rebfläche** (`Rebflächen` → "Arbeitszeit je Sorte und
+Rebfläche", auch von der Übersicht der Einsätze aus): Die Einsätze bleiben, wie sie je
+Schlag erfasst sind; ihre Zeiten ändern sich dadurch nie. Zusätzlich verteilt Wine-Track
+ihre Arbeitszeit auf die Rebflächen, die im Schlag des Einsatzes liegen:
+
+- nach der **Fahrspur**: Jede Position zählt für die Rebfläche, in der sie liegt (drei
+  Meter Spielraum am Rand). Zeit außerhalb, etwa beim Wenden, zählt anteilig für die
+  befahrenen Rebflächen. Ist ein Flurstück mit mehreren Rebflächen noch nicht geteilt,
+  kann die Fahrspur sie nicht unterscheiden: Die Zeit im Flurstück wird dann nach der
+  Nettofläche aufgeteilt und als geschätzt ausgewiesen.
+- **von Hand gewählt**: Beim "Einsatz von Hand" lässt sich die Rebfläche angeben; auf der
+  Seite jeder Rebfläche steht dafür ein Knopf, Schlag und Rebfläche sind dann vorbelegt.
+  Die Wahl geht einer Fahrspur vor.
+- **nach Fläche geschätzt**, wenn es keine Fahrspur gibt (Handarbeit ohne Angabe): nach
+  der Fläche, mit der die Rebflächen im Schlag liegen. Unbestockte Flächen bekommen dabei
+  nichts, solange es im Schlag bestockte gibt.
+
+Die Seite zeigt je Sorte die Summe und die Arbeitsgänge, mit Stunden je Hektar, darunter
+dasselbe je Rebfläche; geschätzte Zeit ist ausgewiesen. Die einzelnen Zeiten gibt es als
+CSV. Auf der Seite jeder Rebfläche stehen ihre Arbeitszeit je Jahr und die Einsätze
+dahinter. Voraussetzung: Die Umrisse der Flurstücke sind geladen und Flurstücke mit
+mehreren Sorten geteilt. Ändern sich die Umrisse (neue Kartei, Teilung) oder kommen Daten
+nach, wird neu verteilt. Beim Festschreiben wird die Verteilung für alle Tage bis dahin
+berechnet und bleibt dann stehen. Sind die Rohpositionen schon gelöscht, bleibt die
+Verteilung aus der Fahrspur. Pflanzenschutz bleibt je Schlag.
+
+Auf einem Server für mehrere Betriebe nennt der Vertrag zur Auftragsverarbeitung die Daten
+der Verpächter; nach diesem Update stimmt jeder Betrieb der neuen Fassung einmal zu.
 
 ### Schnittstelle
 

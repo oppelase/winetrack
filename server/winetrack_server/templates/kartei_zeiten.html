@@ -1,0 +1,63 @@
+{% extends "basis.html" %}
+{% macro zeit(z) %}{{ stunden(z.s) }}{% if z.geschaetzt_s > 60 %}<br><small>davon {{ stunden(z.geschaetzt_s) }} geschätzt</small>{% endif %}{% endmacro %}
+{% block inhalt %}
+<p><a href="/kartei">◀ Rebflächen</a></p>
+<h2>Arbeitszeit je Sorte und Rebfläche</h2>
+<p><small>Die Einsätze bleiben, wie sie je Schlag erfasst sind. Hier wird nur ihre Arbeitszeit auf die Rebflächen im
+Schlag verteilt: nach der Fahrspur des Schleppers, sonst nach der gewählten Rebfläche oder nach der Fläche.</small></p>
+<form method="get" action="/kartei/zeiten">
+  <label>Von <input type="date" name="von" value="{{ von }}"></label>
+  <label>Bis <input type="date" name="bis" value="{{ bis }}"></label>
+  <button>Anzeigen</button>
+</form>
+<p>{% for name, a, b in schnell %}<a href="/kartei/zeiten?von={{ a }}&amp;bis={{ b }}">{{ name }}</a> · {% endfor %}
+  <a href="/?von={{ von }}&amp;bis={{ bis }}">Einsätze dieses Zeitraums</a> ·
+  <a href="/kartei/zeiten.csv?von={{ von }}&amp;bis={{ bis }}">Einzelne Zeiten als CSV laden</a></p>
+
+{% if not hat_rebflaechen %}
+<p class="hinweis-box">Noch keine Rebflächen. Zuerst unter <a href="/kartei">Rebflächen</a> die Weinbaukartei einlesen.</p>
+{% elif not einsaetze %}
+<p class="hinweis-box">Vom {{ von | datum }} bis {{ bis | datum }} gibt es keine Einsätze.</p>
+{% else %}
+<p>{{ einsaetze }} Einsätze, zusammen <b>{{ stunden(gesamt_s) }} h</b> Arbeitszeit.</p>
+{% if ohne_s > 60 %}<p class="hinweis-box"><b>{{ stunden(ohne_s) }} h ließen sich keiner Rebfläche zuordnen</b> und fehlen
+in den Tabellen unten (Schlag {{ ohne_schlaege | join(", ") }}). In diesen Schlägen liegt keine Rebfläche der Kartei
+mit Umriss, oder die Fahrspur hat keine getroffen. Sind unter <a href="/kartei">Rebflächen</a> die Umrisse der
+Flurstücke geladen?</p>{% endif %}
+{% if geschaetzt_s > 60 %}<p class="hinweis-box">{{ stunden(geschaetzt_s) }} h sind <b>geschätzt</b>, weil es keine Fahrspur
+gab (Handarbeit ohne gewählte Rebfläche) oder weil ein Flurstück mit mehreren Sorten noch nicht geteilt ist. Diese Zeit
+ist nach der Fläche verteilt; unbestockte Flächen bekommen dabei nichts.</p>{% endif %}
+
+<h3>Je Sorte</h3>
+<div class="wrap"><table class="zeiten">
+  <tr><th>Sorte</th><th>Arbeitsgang</th><th class="zahl">Zeit (h:mm)</th><th class="zahl nur-breit">Fläche (ha)</th><th class="zahl">h je ha</th></tr>
+  {% for s in je_sorte %}
+  <tr class="summe"><th><span class="farbfleck" style="background:{{ s.farbe }}"></span> {{ s.sorte }}</th><th>gesamt</th>
+      <th class="zahl">{{ zeit(s) }}</th><th class="zahl nur-breit">{{ hektar(s.m2) }}</th>
+      <th class="zahl">{{ s.h_je_ha | komma(1) if s.h_je_ha is not none else "–" }}</th></tr>
+  {% for z in s.gaenge %}
+  <tr><td></td><td>{{ z.arbeitsgang }}</td><td class="zahl">{{ zeit(z) }}</td>
+      <td class="zahl nur-breit">{{ hektar(z.m2) }}</td><td class="zahl">{{ z.h_je_ha | komma(1) if z.h_je_ha is not none else "–" }}</td></tr>
+  {% endfor %}{% endfor %}
+  <tr class="summe"><th>Alle Sorten</th><th></th><th class="zahl">{{ stunden(zugeordnet_s) }}</th><th class="nur-breit"></th><th></th></tr>
+</table></div>
+<p><small>"gesamt": Stunden je Hektar bezogen auf die ganze Fläche der Sorte im Betrieb. Bei den Arbeitsgängen darunter
+zählt nur die Fläche der Rebflächen, auf denen in diesem Arbeitsgang gearbeitet wurde.</small></p>
+
+<h3>Je Rebfläche</h3>
+<div class="wrap"><table class="zeiten">
+  <tr><th>Rebfläche</th><th>Arbeitsgang</th><th class="zahl nur-breit">Anteile von Einsätzen</th>
+      <th class="zahl">Zeit (h:mm)</th><th class="zahl">h je ha</th></tr>
+  {% for z in je_flaeche %}
+  <tr><td><a href="/kartei/flaeche?id={{ z.id }}&amp;jahr={{ bis[:4] }}">{{ z.flurstueck }}</a>{% if z.position > 1 %} <small>Pos. {{ z.position }}</small>{% endif %}
+        <br><span class="farbfleck" style="background:{{ z.farbe }}"></span> {{ z.sorte or "unbestockt" }}
+        <br><small>{{ z.ort }}{% if z.name %} · {{ z.name }}{% endif %}</small></td>
+      <td>{{ z.arbeitsgang }}</td><td class="zahl nur-breit">{{ z.einsaetze }}</td><td class="zahl">{{ zeit(z) }}</td>
+      <td class="zahl">{{ z.h_je_ha | komma(1) if z.h_je_ha is not none else "–" }}</td></tr>
+  {% endfor %}
+</table></div>
+<p><small>Zeit beim Wenden zählt anteilig für die befahrenen Rebflächen. Die Verteilung wird neu berechnet, sobald sich
+die Umrisse der Rebflächen ändern (neue Kartei, Teilung) oder Daten nachkommen. Für festgeschriebene Tage bleibt sie,
+wie sie beim Festschreiben war.</small></p>
+{% endif %}
+{% endblock %}

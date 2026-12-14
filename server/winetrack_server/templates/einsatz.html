@@ -16,6 +16,17 @@ der Chef ändern.{% endif %}</p>{% endif %}
       <option value="">bitte wählen</option>
       {% for s in schlaege %}<option value="{{ s.id }}" {% if f.schlag_id == s.id|string %}selected{% endif %}>{{ s.kennung }} {{ s.name }}</option>{% endfor %}
     </select></label>
+  {% if rebflaechen %}<label>Rebfläche, falls nur auf einer gearbeitet wurde
+    <select name="rebflaeche_id">
+      <option value="">nicht festgelegt</option>
+      {% for g in rebflaechen %}<optgroup label="{{ g.titel }}" data-schlag="{{ g.schlag_id }}">
+        {% for x in g.flaechen %}<option value="{{ x.id }}" {% if f.rebflaeche_id == x.id|string %}selected{% endif %}>{{ x.text }}</option>{% endfor %}
+      </optgroup>{% endfor %}
+    </select></label>
+  <input type="hidden" name="von_rebflaeche" value="{{ f.von_rebflaeche }}">
+  <small>Mit Rebfläche zählt die ganze Arbeitszeit für diese Rebfläche und ihre Sorte, auch wenn der Schlepper eine
+  Fahrspur aufgezeichnet hat. Bei "nicht festgelegt" verteilt Wine-Track die Zeit nach der Fahrspur oder, wenn es
+  keine gibt (Handarbeit), nach der Fläche auf die Rebflächen im Schlag.</small>{% endif %}
   <br>
   <label>Beginn <input type="time" step="1" name="beginn" value="{{ f.beginn }}" required></label>
   <label>Ende <input type="time" step="1" name="ende" value="{{ f.ende }}" required></label>
@@ -29,6 +40,7 @@ der Chef ändern.{% endif %}</p>{% endif %}
   <label>Gerät <input name="geraet" value="{{ f.geraet }}"></label>
   <br><label>Bemerkung <input name="bemerkung" value="{{ f.bemerkung }}" size="50"></label>
   <p><button name="aktion" value="speichern">Speichern</button>
+     {% if not f.bisher %}<button name="aktion" value="weiter">Speichern und noch einen eintragen</button>{% endif %}
      {% if f.bisher %}<button name="aktion" value="loeschen" formnovalidate>Einsatz löschen</button>{% endif %}
      <a href="/?von={{ f.datum }}&amp;bis={{ f.datum }}">Abbrechen</a></p>
 </form>
@@ -41,4 +53,26 @@ leere Felder für Fahrer und Gerät werden aus den Beacons ergänzt. "{{ handarb
   <button name="aktion" value="automatisch">Diesen Tag wieder automatisch auswerten</button>
   <small>verwirft alle Korrekturen von Hand für {{ f.device }} am {{ f.datum | datum }}.</small>
 </form>
+{% if rebflaechen %}<script>
+(function () {
+  // Zeigt in der Auswahl nur die Rebflächen des gewählten Schlags; wer zuerst die
+  // Rebfläche wählt, bekommt ihren Schlag eingetragen.
+  var schlag = document.querySelector('select[name="schlag_id"]');
+  var flaeche = document.querySelector('select[name="rebflaeche_id"]');
+  function zeige() {
+    flaeche.querySelectorAll("optgroup").forEach(function (g) {
+      var passt = !schlag.value || g.dataset.schlag === schlag.value ||
+        g.querySelector("option:checked") !== null;
+      g.hidden = !passt; g.disabled = !passt;
+    });
+  }
+  schlag.addEventListener("change", zeige);
+  flaeche.addEventListener("change", function () {
+    var g = flaeche.selectedOptions[0] && flaeche.selectedOptions[0].parentNode;
+    if (g && g.dataset && g.dataset.schlag && !schlag.value) { schlag.value = g.dataset.schlag; }
+    zeige();
+  });
+  zeige();
+})();
+</script>{% endif %}
 {% endblock %}

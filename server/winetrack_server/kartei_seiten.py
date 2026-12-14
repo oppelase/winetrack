@@ -43,11 +43,14 @@ from .flurstuecke import (
     anteile,
     bereite_vor,
     flaeche_m2,
+    gestalt,
     lade_flurstueck,
+    polygone_aus_text,
     teile,
 )
 from .geo import Polygon
 from .kartei import BESITZFORMEN, MAX_PDF, KarteiFehler, flurstueck_text, lies_pdf
+from .rebzeiten import zeiten_je_rebflaeche
 from .zugang import VORLAGEN, Zugang, datum_de, stunden
 
 MAX_VERTRAG = 15 * 1024 * 1024
@@ -76,15 +79,6 @@ def schluessel_von(z: dict) -> Schluessel:
     return (int(z["gemarkung_nr"]), int(z["flur"]), int(z["zaehler"]), int(z["nenner"]))
 
 
-def _polygone(text: str | None) -> list[Polygon]:
-    return [Polygon.aus_json(p) for p in json.loads(text)] if text else []
-
-
-def gestalt(r: dict) -> list[Polygon]:
-    """Der Umriss einer Rebfläche: ihr Teil des Flurstücks oder das ganze Flurstück."""
-    return _polygone(r["geometrie"]) or _polygone(r.get("flurstueck_geometrie"))
-
-
 def ar(m2: float | None) -> str:
     """Fläche in Ar mit Komma, wie in der Kartei üblich."""
     return "" if m2 is None else f"{m2 / 100:.2f}".replace(".", ",")
@@ -106,7 +100,7 @@ def _sicher(text: object) -> str:
 
 def ganzzahl(text: str | None) -> int | None:
     """Eine Nummer aus der Adresszeile; Unsinn und Überlängen ergeben nichts."""
-    return int(text) if text and text.isdigit() and len(text) <= 9 else None
+    return int(text) if text and text.isascii() and text.isdigit() and len(text) <= 9 else None
 
 
 def bio_stand(bio: object, umstellung_seit: str | None, heute: date) -> dict:
@@ -521,9 +515,141 @@ def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
             "Content-Disposition": 'attachment; filename="rebflaechen.csv"',
             "Cache-Control": "no-store"})
 
+    # ------------------------------------------- Arbeitszeit je Rebfläche
+
+    _ARTEN = {"gps": "Fahrspur", "ungeteilt": "Fahrspur, Flurstück nicht geteilt",
+              "gewaehlt": "von Hand gewählt", "geschaetzt": "nach Fläche geschätzt"}
+    MAX_TAGE = 1100   # längster Zeitraum einer Auswertung (drei Jahre)
+
+    def lies_zeitraum(q) -> tuple[str, str]:
+        """Von und Bis aus der Adresse; ohne Angabe das laufende Jahr bis heute."""
+        tag = heute()
+        von = date.fromisoformat(q.get("von") or f"{tag.year}-01-01")
+        bis = date.fromisoformat(q.get("bis") or tag.isoformat())
+        if bis < von:
+            raise ValueError("Das Ende des Zeitraums liegt vor dem Beginn.")
+        if (bis - von).days > MAX_TAGE:
+            raise ValueError("Bitte höchstens drei Jahre auf einmal auswerten.")
+        return von.isoformat(), bis.isoformat()
+
+    def je_ha(sekunden: float, m2: float | None) -> float | None:
+        return sekunden / 3600 / (m2 / 10000) if m2 else None
+
+    def zeiten_werte(von: str, bis: str, nur_rebflaeche: int | None = None) -> dict:
+        daten = zeiten_je_rebflaeche(db, cfg, von, bis)
+        nach_id = {int(x["id"]): x for x in daten["rebflaechen"]}
+        farben = sorten_farben(daten["rebflaechen"])
+        sortenflaeche: dict[str, float] = {}
+        for x in daten["rebflaechen"]:
+            if x["in_kartei"]:
+                name = x["sorte"] or "unbestockt"
+                sortenflaeche[name] = sortenflaeche.get(name, 0.0) + (x["netto_m2"] or 0.0)
+        je_flaeche: dict[tuple[int, str], dict] = {}
+        je_sorte: dict[str, dict] = {}
+        einzeln = []
+        ohne_schlaege: set[str] = set()
+        gesamt = ohne = geschaetzt = 0.0
+        anzahl = 0
+        for e in daten["einsaetze"]:
+            gang = e["arbeitsgang"] or "ohne Angabe"
+            schlag = f"{e['schlag_kennung']} {e['schlag_name']}".strip()
+            gezaehlt = False
+            for t in e["teile"]:
+                if nur_rebflaeche is not None and t["rebflaeche_id"] != nur_rebflaeche:
+                    continue
+                gezaehlt = True
+                unsicher = t["sekunden"] if t["art"] in ("geschaetzt", "ungeteilt") else 0.0
+                gesamt += t["sekunden"]
+                x = nach_id.get(t["rebflaeche_id"])
+                if x is None:
+                    ohne += t["sekunden"]
+                    ohne_schlaege.add(schlag)
+                else:
+                    geschaetzt += unsicher
+                    zeile = je_flaeche.setdefault((x["id"], gang), {
+                        "id": x["id"], "flurstueck": flurstueck_text(x["zaehler"], x["nenner"]),
+                        "position": x["position"], "ort": x["ort"], "name": x["name"],
+                        "sorte": x["sorte"], "farbe": farben.get(x["sorte"], UNBESTOCKT),
+                        "netto_m2": x["netto_m2"], "arbeitsgang": gang, "s": 0.0,
+                        "geschaetzt_s": 0.0, "einsaetze": 0})
+                    zeile["s"] += t["sekunden"]
+                    zeile["geschaetzt_s"] += unsicher
+                    zeile["einsaetze"] += 1
+                    name = x["sorte"] or "unbestockt"
+                    sorte = je_sorte.setdefault(name, {
+                        "sorte": name, "farbe": farben.get(x["sorte"], UNBESTOCKT), "s": 0.0,
+                        "geschaetzt_s": 0.0, "m2": sortenflaeche.get(name, 0.0), "gaenge": {}})
+                    sorte["s"] += t["sekunden"]
+                    sorte["geschaetzt_s"] += unsicher
+                    teil = sorte["gaenge"].setdefault(gang, {
+                        "arbeitsgang": gang, "s": 0.0, "geschaetzt_s": 0.0, "flaechen": {}})
+                    teil["s"] += t["sekunden"]
+                    teil["geschaetzt_s"] += unsicher
+                    teil["flaechen"][x["id"]] = x["netto_m2"] or 0.0
+                einzeln.append({
+                    "datum": e["tag_text"], "tag": e["tag"], "device": e["device"],
+                    "schlag": schlag, "arbeitsgang": gang, "fahrer": e["fahrer"] or "",
+                    "s": t["sekunden"], "art": _ARTEN[t["art"]], "rebflaeche": x})
+            anzahl += gezaehlt
+        for zeile in je_flaeche.values():
+            zeile["h_je_ha"] = je_ha(zeile["s"], zeile["netto_m2"])
+        sorten = sorted(je_sorte.values(), key=lambda z: z["sorte"].casefold())
+        for sorte in sorten:
+            sorte["h_je_ha"] = je_ha(sorte["s"], sorte["m2"])
+            sorte["gaenge"] = sorted(sorte["gaenge"].values(), key=lambda z: z["arbeitsgang"])
+            for teil in sorte["gaenge"]:
+                teil["m2"] = sum(teil.pop("flaechen").values())
+                teil["h_je_ha"] = je_ha(teil["s"], teil["m2"])
+        tag = heute()
+        return {
+            "von": von, "bis": bis, "gesamt_s": gesamt, "ohne_s": ohne, "geschaetzt_s": geschaetzt,
+            "zugeordnet_s": gesamt - ohne, "ohne_schlaege": sorted(ohne_schlaege),
+            "je_flaeche": sorted(je_flaeche.values(), key=lambda z: (
+                nach_id[z["id"]]["gemarkung_nr"], nach_id[z["id"]]["zaehler"],
+                nach_id[z["id"]]["nenner"], z["position"], z["arbeitsgang"])),
+            "je_sorte": sorten, "einzeln": einzeln,
+            "hat_rebflaechen": any(x["in_kartei"] for x in nach_id.values()),
+            "einsaetze": anzahl,
+            "schnell": [("dieses Jahr", f"{tag.year}-01-01", tag.isoformat()),
+                        ("letztes Jahr", f"{tag.year - 1}-01-01", f"{tag.year - 1}-12-31")],
+        }
+
+    @zugang.schutz()
+    async def zeiten(request: Request) -> Response:
+        von, bis = lies_zeitraum(request.query_params)
+        werte = await run_in_threadpool(zeiten_werte, von, bis)
+        return seite(request, "kartei_zeiten.html", werte)
+
+    @zugang.schutz()
+    async def zeiten_csv(request: Request) -> Response:
+        von, bis = lies_zeitraum(request.query_params)
+
+        def erzeuge() -> str:
+            puffer = io.StringIO()
+            w = csv.writer(puffer, delimiter=";", lineterminator="\r\n")
+            w.writerow(["Datum", "Schlepper", "Schlag", "Gemarkung", "Flur", "Flurstück",
+                        "Position", "Lage", "Name", "Sorte", "Nettofläche (a)", "Arbeitsgang",
+                        "Fahrer", "Arbeitszeit (h)", "Zuordnung"])
+            for z in zeiten_werte(von, bis)["einzeln"]:
+                x = z["rebflaeche"]
+                w.writerow([
+                    z["datum"], _sicher(z["device"]), _sicher(z["schlag"]),
+                    *([_sicher(x["gemarkung"]), x["flur"] or "",
+                       _sicher(flurstueck_text(x["zaehler"], x["nenner"])), x["position"],
+                       _sicher(x["ort"]), _sicher(x["name"]), _sicher(x["sorte"] or "unbestockt"),
+                       ar(x["netto_m2"])] if x else ["", "", "", "", "", "", "ohne Rebfläche", ""]),
+                    _sicher(z["arbeitsgang"]), _sicher(z["fahrer"]),
+                    f"{z['s'] / 3600:.2f}".replace(".", ","), z["art"]])
+            return puffer.getvalue()
+
+        text = await run_in_threadpool(erzeuge)
+        return Response(text.encode("utf-8-sig"), media_type="text/csv; charset=utf-8", headers={
+            "Content-Disposition": 'attachment; filename="arbeitszeit-rebflaechen.csv"',
+            "Cache-Control": "no-store"})
+
     # ---------------------------------------------------------- Rebfläche
 
-    def flaeche_werte(r: dict, ich_chef: bool) -> dict:
+    def flaeche_werte(r: dict, ich_chef: bool, jahr: int) -> dict:
         alle = fuer(db.liste_rebflaechen(), ich_chef)
         nachbarn = [x for x in alle if schluessel_von(x) == schluessel_von(r)]
         farben = sorten_farben(alle)
@@ -551,6 +677,8 @@ def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
             "stelle": stelle + 1, "anzahl": len(nummern),
             "teilen": teilen_adresse(schluessel_von(r)),
             "bio_stand": bio_stand(r["bio"], r["umstellung_seit"], heute()),
+            "zeiten": zeiten_werte(f"{jahr}-01-01", f"{jahr}-12-31", r["id"]),
+            "jahr": jahr, "dieses_jahr": heute().year,
             "vorschlaege": {f: vorhandene(f) for f in ("klon", "unterlage", "erziehung")},
         }
         if ich_chef:
@@ -624,7 +752,10 @@ def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
                                                      "bemerkung", "zeilenbreite_m",
                                                      "stockabstand_m", "umstellung_seit")}
                 eingabe["bio"] = f.get("bio") == "ja"
-        daten = await run_in_threadpool(flaeche_werte, r, ich.chef)
+        jahr = ganzzahl(request.query_params.get("jahr")) or heute().year
+        if not 2000 <= jahr <= 2100:
+            jahr = heute().year
+        daten = await run_in_threadpool(flaeche_werte, r, ich.chef, jahr)
         e = {k: r[k] for k in ("name", "klon", "unterlage", "erziehung", "bemerkung", "bio",
                                "umstellung_seit")}
         e["zeilenbreite_m"], e["stockabstand_m"] = meter(r["zeilenbreite_m"]), meter(
@@ -664,14 +795,14 @@ def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
                       if schluessel_von(r) == flurstueck and r["in_kartei"]]
         if not positionen:
             raise EingabeFehler("Dieses Flurstück steht nicht in der Kartei.")
-        ganz = _polygone(positionen[0].get("flurstueck_geometrie"))
+        ganz = polygone_aus_text(positionen[0].get("flurstueck_geometrie"))
         if not ganz:
             raise EingabeFehler("Für dieses Flurstück ist noch kein Umriss geladen. Teilen "
                                 "geht erst, wenn der Umriss da ist.")
         merker = _lies_merker(flurstueck)
         fertig = all(p["geometrie"] for p in positionen)
         if fertig:
-            stuecke = [_polygone(p["geometrie"]) for p in positionen]
+            stuecke = [polygone_aus_text(p["geometrie"]) for p in positionen]
             zuordnung = [p["position"] for p in positionen]
         else:
             stuecke = merker["staende"][-1] if merker["staende"] else [ganz]
@@ -980,6 +1111,8 @@ def kartei_routen(db: Datenbank, cfg: Einstellungen, zugang: Zugang) -> list[Rou
     return [
         Route("/kartei", uebersicht, methods=["GET", "POST"]),
         Route("/kartei.csv", als_csv),
+        Route("/kartei/zeiten", zeiten),
+        Route("/kartei/zeiten.csv", zeiten_csv),
         Route("/kartei/status", stand),
         Route("/kartei/flaeche", flaeche, methods=["GET", "POST"]),
         Route("/kartei/teilen", teilen, methods=["GET", "POST"]),

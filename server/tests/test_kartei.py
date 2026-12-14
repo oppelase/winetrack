@@ -6,6 +6,8 @@ eine kleine, für den Test erzeugte PDF-Datei mit erfundenen Flächen.
 
 from __future__ import annotations
 
+import json
+import re
 import time
 from datetime import date
 
@@ -16,16 +18,21 @@ from testhilfen import (
     ADMIN,
     OST0,
     RING_A,
+    SCHLUESSEL,
+    Spur,
     kartei_pdf,
     rechteck,
     starte_kataster,
     starte_server,
+    warte_auf_auswertung,
 )
 from winetrack_server.asgi import einstellungen_aus_umgebung
+from winetrack_server.auswertung import Punkt
 from winetrack_server.db import Datenbank
 from winetrack_server.flurstuecke import (
     QUELLE,
     FlurstueckFehler,
+    als_shapely,
     anteile,
     bereite_vor,
     flaeche_m2,
@@ -35,6 +42,17 @@ from winetrack_server.flurstuecke import (
 from winetrack_server.geo import Polygon
 from winetrack_server.kartei import KarteiFehler, lies_pdf, lies_text
 from winetrack_server.kartei_seiten import pacht_hinweise
+from winetrack_server.rebzeiten import (
+    OHNE,
+    Gruppe,
+    auf_rebflaechen,
+    gruppen_im_schlag,
+    kandidaten,
+    liegt_im_schlag,
+    spur_aus,
+    verteile_nach_flaeche,
+    verteile_punkte,
+)
 from winetrack_server.shapefile_io import schreibe_zip
 
 TOKEN = {"X-Admin-Token": ADMIN}
@@ -305,7 +323,7 @@ def test_flurstueck_mit_zwei_sorten_teilen(eingelesen, tmp_path):
     assert teile_auf(url, linie(37.5)).status_code == 303
     r = rebflaechen(tmp_path)
     # das größere Stück gehört zur größeren Rebfläche der Kartei
-    flaechen = {pos: round(sum(Polygon.aus_json(p).flaeche() for p in __import__("json").loads(
+    flaechen = {pos: round(sum(Polygon.aus_json(p).flaeche() for p in json.loads(
         r[(10, 0, pos)]["geometrie"]))) for pos in (1, 2)}
     assert flaechen == {1: 1500, 2: 500}
     seite = requests.get(f"{url}/kartei/teilen", params=F10, headers=TOKEN, timeout=20).text
@@ -358,7 +376,7 @@ def test_drei_rebflaechen_brauchen_zwei_linien(url, tmp_path):
         f"{url}/kartei/teilen", params=F10, headers=TOKEN, timeout=20).text
     assert teile_auf(url, linie(40)).status_code == 303
     r = rebflaechen(tmp_path)
-    groessen = {pos: round(sum(Polygon.aus_json(p).flaeche() for p in __import__("json").loads(
+    groessen = {pos: round(sum(Polygon.aus_json(p).flaeche() for p in json.loads(
         r[(10, 0, pos)]["geometrie"]))) for pos in (1, 2, 3)}
     assert groessen == {1: 1000, 2: 600, 3: 400}
     # ändert sich in der Kartei die Zahl der Rebflächen, gilt die alte Teilung nicht mehr
@@ -788,3 +806,404 @@ def test_bestehende_datenbank_bekommt_die_bio_spalten(tmp_path):
     assert (r["bio"], r["umstellung_seit"]) == (0, "")
     assert db.setze_bio(True, "2025-01-01") == 1
     assert db.liste_rebflaechen()[0]["bio"] == 1
+
+
+# ------------------------------------------- Arbeitszeit je Rebfläche
+
+# Zwei Flurstücke nebeneinander im Testschlag "12 Am Berg" (100 m breit, 200 m hoch)
+ZWEI = ["Musterdorf Ölberg 1234 000 00010/000 001 1 00 00 218 Bl. Spätburgunder 2002 1 00 00 2A",
+        "Musterdorf Ölberg 1234 000 00011/000 001 1 00 00 3 Chardonnay 2014 1 00 00 1A"]
+ZWEI_KATASTER = {(G, 10, 0): rechteck(0, 0, 50, 200), (G, 11, 0): rechteck(50, 0, 100, 200)}
+# das linke Flurstück trägt zwei Rebflächen
+DREI = ["Musterdorf Ölberg 1234 000 00010/000 001 1 00 00 218 Bl. Spätburgunder 2002 50 00 2A",
+        "Musterdorf Ölberg 1234 000 00010/000 002 1 00 00 41 Ruländer 2016 50 00 2A", ZWEI[1]]
+LOGGER = {"X-Device": "schlepper1", "X-Api-Key": SCHLUESSEL["schlepper1"]}
+NOVEMBER = {"von": "2025-11-01", "bis": "2025-11-30"}
+
+
+def gruppe(x0, x1, mitglieder=((1, 1.0),), bestockt=True):
+    return Gruppe(als_shapely([Polygon(rechteck(x0, 0, x1, 200))]), tuple(mitglieder), bestockt)
+
+
+def test_fahrspur_wird_auf_rebflaechen_verteilt():
+    links, rechts, fern = gruppe(0, 50), gruppe(50, 100), gruppe(900, 950)
+
+    def spur(orte, schritt=1.0):
+        return spur_aus([Punkt(1000.0 + i * schritt, OST0 + x, 5400000.0 + y)
+                         for i, (x, y) in enumerate(orte)])
+
+    # 30 Sekunden links, 10 rechts: drei Viertel zu einem Viertel
+    fahrt = [(10, 50 + i) for i in range(30)] + [(60, 50 + i) for i in range(10)]
+    anteile = verteile_punkte(spur(fahrt), [links, rechts, fern])
+    assert set(anteile) == {0, 1} and anteile[0] == pytest.approx(0.75, abs=0.03)
+    assert sum(anteile.values()) == pytest.approx(1.0)
+    # Wenden außerhalb zählt anteilig für die befahrenen Rebflächen; knapp daneben noch dazu
+    wenden = spur([(10, 100)] * 20 + [(10, 230)] * 20)       # 20 s drin, 20 s weit draußen
+    assert verteile_punkte(wenden, [links, rechts]) == {0: pytest.approx(1.0)}
+    assert verteile_punkte(spur([(-2, 100)] * 10), [links, rechts]) == {0: pytest.approx(1.0)}
+    # nirgends eine Rebfläche, keine Fahrspur, keine Rebflächen: nichts zuzuordnen
+    assert verteile_punkte(spur([(500, 500)] * 5), [links, rechts]) == {}
+    assert verteile_punkte(spur([]), [links]) == {} and verteile_punkte(spur(fahrt), []) == {}
+    # eine lange Lücke zählt nur als ein kurzer Schritt
+    luecke = spur_aus([Punkt(0.0, OST0 + 10, 5400050.0), Punkt(1.0, OST0 + 10, 5400051.0),
+                       Punkt(3601.0, OST0 + 60, 5400050.0), Punkt(3602.0, OST0 + 60, 5400051.0)])
+    assert verteile_punkte(luecke, [links, rechts])[0] > 0.8
+    # sehr viele Positionen (dichter als jeder Logger) werden zusammengefasst, das Ergebnis
+    # bleibt; ein Ausreißer weit weg ändert nichts
+    dicht = [(10, 50 + i / 2000) for i in range(90_000)] + [(60, 50 + i / 2000) for i in range(30_000)]
+    viele = verteile_punkte(spur([*dicht, (90_000, 90_000)], schritt=0.05), [links, rechts, fern])
+    assert viele == {0: pytest.approx(0.75, abs=0.01), 1: pytest.approx(0.25, abs=0.01)}
+
+
+def test_schaetzung_nach_flaeche_und_ungeteilte_flurstuecke():
+    schlag = als_shapely([Polygon(rechteck(0, 0, 75, 200))])
+    links, rechts, fern = gruppe(0, 50), gruppe(50, 100), gruppe(900, 950)
+    treffer = gruppen_im_schlag(schlag, [links, rechts, fern])
+    assert [g for g, _ in treffer] == [links, rechts]          # die ferne liegt nicht im Schlag
+    assert verteile_nach_flaeche(treffer) == {0: pytest.approx(2 / 3), 1: pytest.approx(1 / 3)}
+    assert gruppen_im_schlag(None, [links]) == [] and verteile_nach_flaeche([]) == {}
+    # unbestockte Flächen bekommen geschätzte Zeit nur, wenn es keine bestockten gibt
+    brache = gruppe(50, 100, bestockt=False)
+    assert verteile_nach_flaeche(gruppen_im_schlag(schlag, [links, brache])) == {0: 1.0}
+    assert verteile_nach_flaeche(gruppen_im_schlag(schlag, [brache])) == {0: 1.0}
+
+    # Anteile je Gruppe werden Anteile je Rebfläche; Streifen unter einem Prozent entfallen
+    zwei = gruppe(0, 50, mitglieder=((1, 0.75), (2, 0.25)))
+    einzel = gruppe(50, 100, mitglieder=((3, 1.0),))
+    assert auf_rebflaechen({0: 0.4, 1: 0.6}, [zwei, einzel], "gps") == [
+        (1, pytest.approx(0.3), "ungeteilt"), (2, pytest.approx(0.1), "ungeteilt"),
+        (3, pytest.approx(0.6), "gps")]
+    assert auf_rebflaechen({0: 0.995, 1: 0.005}, [einzel, zwei], "gps") == [(3, 1.0, "gps")]
+    assert auf_rebflaechen({}, [zwei], "geschaetzt") == [(OHNE, 1.0, "geschaetzt")]
+
+    # ein ungeteiltes Flurstück mit drei Positionen ist eine Gruppe: nach Nettofläche, ohne
+    # die unbestockte Position
+    umriss = json.dumps([Polygon(rechteck(0, 0, 50, 200)).als_json()])
+    basis = {"in_kartei": 1, "geometrie": None, "flurstueck_geometrie": umriss, "gemarkung_nr": G,
+             "flur": 0, "zaehler": 10, "nenner": 0}
+    (eine,) = kandidaten([{**basis, "id": 1, "sorte": "Riesling", "netto_m2": 3000.0},
+                          {**basis, "id": 2, "sorte": "Müller", "netto_m2": 1000.0},
+                          {**basis, "id": 3, "sorte": "", "netto_m2": 500.0},
+                          {**basis, "id": 4, "sorte": "Alt", "netto_m2": 100.0, "in_kartei": 0}])
+    assert eine.mitglieder == ((1, 0.75), (2, 0.25)) and eine.bestockt
+
+
+def schlag_nr(url):
+    return requests.get(f"{url}/api/v1/schlaege", headers=TOKEN, timeout=10).json()[0]["id"]
+
+
+def lege_schlag_an(url):
+    requests.post(f"{url}/api/v1/schlaege/import", headers=TOKEN, timeout=20, files={
+        "datei": ("s.zip", schreibe_zip([([RING_A], {"SCHLAGNR": "12", "SCHLAGBEZ": "Am Berg"})]))},
+        data={"antragsjahr": "2025"})
+
+
+def fahrt() -> Spur:
+    spur = Spur(10, -4)
+    spur.bearbeite(10, 20)     # 6 Gassen in der linken Rebfläche (Spätburgunder)
+    spur.fahre(60, -4)
+    spur.bearbeite(60, 62)     # 2 Gassen in der rechten (Chardonnay)
+    return spur
+
+
+@pytest.fixture
+def mit_fahrt(tmp_path):
+    """Server mit zwei Rebflächen im Schlag und einer Fahrt, die beide bearbeitet."""
+    with starte_kataster(ZWEI_KATASTER) as k, starte_server(
+            tmp_path, flurstueck_quelle=k.url) as url:
+        lege_schlag_an(url)
+        assert lies_ein(url, ZWEI, bestockt=None).status_code == 303
+        warte_auf_flurstuecke(url)
+        antwort = requests.post(f"{url}/api/v1/logs", data=fahrt().jsonl(), timeout=20,
+                                headers=LOGGER)
+        assert antwort.json()["status"] == "ok"
+        warte_auf_auswertung(url)
+        yield url
+
+
+def zeiten_csv(url, **parameter):
+    text = requests.get(f"{url}/kartei/zeiten.csv", headers=TOKEN, timeout=30, params={
+        **NOVEMBER, **parameter}).content.decode("utf-8-sig")
+    kopf, *zeilen = [z.split(";") for z in text.splitlines()]
+    return [dict(zip(kopf, z, strict=True)) for z in zeilen]
+
+
+def stunden_je_sorte(zeilen):
+    summe: dict[str, float] = {}
+    for z in zeilen:
+        summe[z["Sorte"]] = summe.get(z["Sorte"], 0.0) + float(z["Arbeitszeit (h)"].replace(",", "."))
+    return summe
+
+
+def teile_links(url):
+    """Neue Kartei mit zwei Rebflächen im linken Flurstück, geteilt bei 15 m."""
+    assert lies_ein(url, DREI, bestockt=None).status_code == 303
+    warte_auf_flurstuecke(url)
+    assert teile_auf(url, {"aktion": "linie", "x1": OST0 + 15, "y1": 5400010.0,
+                           "x2": OST0 + 15, "y2": 5400150.0}).status_code == 303
+
+
+def schreibe_fest(url, bis="2025-11-30"):
+    assert requests.post(f"{url}/auswertung", headers=TOKEN, timeout=30, allow_redirects=False,
+                         data={"aktion": "festschreiben", "bis": bis}).status_code == 303
+
+
+def test_arbeitszeit_je_rebflaeche_aus_der_fahrspur(mit_fahrt, tmp_path):
+    url = mit_fahrt
+    (einsatz,) = requests.get(f"{url}/api/v1/einsaetze", headers=TOKEN, timeout=10).json()
+    zeilen = zeiten_csv(url)
+    assert {z["Zuordnung"] for z in zeilen} == {"Fahrspur"} and len(zeilen) == 2
+    assert {(z["Gemarkung"], z["Nettofläche (a)"]) for z in zeilen} == {("Musterdorf", "100,00")}
+    je_sorte = stunden_je_sorte(zeilen)
+    # sechs Gassen links, zwei rechts: rund drei Viertel der Zeit im Spätburgunder
+    gesamt = sum(je_sorte.values())
+    assert gesamt == pytest.approx((einsatz["brutto_s"] - einsatz["pause_s"]) / 3600, abs=0.02)
+    assert je_sorte["Bl. Spätburgunder"] / gesamt == pytest.approx(0.75, abs=0.06)
+    # der Einsatz selbst ist unverändert: weiter ein Einsatz auf dem Schlag
+    assert requests.get(f"{url}/api/v1/einsaetze", headers=TOKEN, timeout=10).json() == [einsatz]
+
+    seite = requests.get(f"{url}/kartei/zeiten", headers=TOKEN, timeout=30, params=NOVEMBER).text
+    for text in ("Je Sorte", "Je Rebfläche", "Bl. Spätburgunder", "Chardonnay", "1 Einsätze",
+                 "<th>gesamt</th>", "Alle Sorten", "Einsätze dieses Zeitraums"):
+        assert text in seite, text
+    assert "geschätzt</b>" not in seite and "keiner Rebfläche zuordnen" not in seite
+    # gespeichert: der zweite Aufruf rechnet nicht neu und liefert dasselbe
+    db = Datenbank(tmp_path / "winetrack.sqlite")
+    gespeichert = db.verteilungen(0, 1e12)
+    assert len(gespeichert) == 1
+    assert zeiten_csv(url) == zeilen and db.verteilungen(0, 1e12) == gespeichert
+    # auf der Seite der Rebfläche: Summe des Jahres und die Einsätze dahinter
+    r = rebflaechen(tmp_path)[(10, 0, 1)]["id"]
+    einzeln = requests.get(f"{url}/kartei/flaeche?id={r}&jahr=2025", headers=TOKEN, timeout=20).text
+    assert "Arbeitszeit 2025" in einzeln and "Zusammen" in einzeln and "12.11.2025" in einzeln
+    assert "2024 keine Arbeitszeit" in requests.get(
+        f"{url}/kartei/flaeche?id={r}&jahr=2024", headers=TOKEN, timeout=20).text
+    # das Büro darf die Auswertung sehen
+    assert buero(url).get(f"{url}/kartei/zeiten", timeout=30).status_code == 200
+    # der Zeitraum: Unsinn, verkehrt herum und mehr als drei Jahre werden abgelehnt
+    for von, bis in (("unsinn", ""), ("2025-12-01", "2025-11-01"), ("2020-01-01", "2025-11-30")):
+        assert requests.get(f"{url}/kartei/zeiten", params={"von": von, "bis": bis}, headers=TOKEN,
+                            timeout=10).status_code == 400, von
+
+
+def test_neue_teilung_rechnet_neu_ausser_an_festgeschriebenen_tagen(mit_fahrt, tmp_path):
+    url = mit_fahrt
+    vorher = stunden_je_sorte(zeiten_csv(url))
+    teile_links(url)
+    danach = stunden_je_sorte(zeiten_csv(url))
+    assert "Ruländer" in danach and danach["Chardonnay"] == pytest.approx(vorher["Chardonnay"], abs=0.01)
+    assert danach["Bl. Spätburgunder"] + danach["Ruländer"] == pytest.approx(
+        vorher["Bl. Spätburgunder"], abs=0.01)
+
+    # festgeschrieben: eine spätere Teilung ändert die Verteilung dieses Tages nicht mehr
+    schreibe_fest(url)
+    assert teile_auf(url, {"aktion": "zuruecksetzen"}).status_code == 303
+    assert teile_auf(url, {"aktion": "linie", "x1": OST0 + 40, "y1": 5400010.0,
+                           "x2": OST0 + 40, "y2": 5400150.0}).status_code == 303
+    assert stunden_je_sorte(zeiten_csv(url)) == danach
+
+
+def test_festschreiben_haelt_auch_ungesehene_und_geschaetzte_verteilungen_fest(mit_fahrt):
+    """Beim Festschreiben wird die Verteilung berechnet, auch wenn die Auswertung vorher nie
+    geöffnet wurde, und auch für Handarbeit, die nur nach Fläche geschätzt ist."""
+    url = mit_fahrt
+    assert requests.post(f"{url}/einsatz", headers=TOKEN, allow_redirects=False, timeout=20, data={
+        "device": "Handarbeit", "datum": "2025-11-14", "schlag_id": schlag_nr(url),
+        "beginn": "08:00", "ende": "12:00", "arbeitsgang": "Rebschnitt"}).status_code == 303
+    schreibe_fest(url)
+    teile_links(url)
+    zeilen = zeiten_csv(url)
+    assert "Ruländer" not in stunden_je_sorte(zeilen)
+    hand = stunden_je_sorte([z for z in zeilen if z["Schlepper"] == "Handarbeit"])
+    assert hand == {"Bl. Spätburgunder": 2.0, "Chardonnay": 2.0}
+    # ein Einsatz nach dem festgeschriebenen Tag rechnet mit den neuen Rebflächen
+    assert requests.post(f"{url}/einsatz", headers=TOKEN, allow_redirects=False, timeout=20, data={
+        "device": "Handarbeit", "datum": "2025-12-02", "schlag_id": schlag_nr(url),
+        "beginn": "08:00", "ende": "12:00", "arbeitsgang": "Rebschnitt"}).status_code == 303
+    assert "Ruländer" in stunden_je_sorte(zeiten_csv(url, bis="2025-12-31"))
+
+
+def test_ungeteiltes_flurstueck_teilt_die_zeit_nach_nettoflaeche(mit_fahrt):
+    """Zwei Rebflächen im selben, noch nicht geteilten Flurstück: Die Fahrspur kann sie nicht
+    unterscheiden. Keine geht leer aus; die Zeit wird nach Nettofläche geteilt und so benannt."""
+    url = mit_fahrt
+    vorher = stunden_je_sorte(zeiten_csv(url))
+    assert lies_ein(url, DREI, bestockt=None).status_code == 303
+    warte_auf_flurstuecke(url)
+    zeilen = zeiten_csv(url)
+    danach = stunden_je_sorte(zeilen)
+    assert danach["Ruländer"] == pytest.approx(danach["Bl. Spätburgunder"], abs=0.011)
+    assert danach["Ruländer"] + danach["Bl. Spätburgunder"] == pytest.approx(
+        vorher["Bl. Spätburgunder"], abs=0.011)
+    assert {z["Sorte"]: z["Zuordnung"] for z in zeilen} == {
+        "Bl. Spätburgunder": "Fahrspur, Flurstück nicht geteilt",
+        "Ruländer": "Fahrspur, Flurstück nicht geteilt", "Chardonnay": "Fahrspur"}
+    seite = requests.get(f"{url}/kartei/zeiten", headers=TOKEN, timeout=30, params=NOVEMBER).text
+    assert "noch nicht geteilt" in seite and "geschätzt</small>" in seite
+
+
+def test_rebflaeche_ausserhalb_des_schlags_bekommt_keine_zeit(tmp_path):
+    """Wenden oder der Spielraum am Rand in einer eigenen Rebfläche neben dem Schlag zählt
+    nicht als Arbeit dort; und von Hand lässt sie sich für diesen Schlag nicht wählen."""
+    kataster = {**ZWEI_KATASTER, (G, 12, 0): rechteck(0, -40, 100, -1)}
+    zeilen = [*ZWEI, "Musterdorf Ölberg 1234 000 00012/000 001 1 00 00 41 Ruländer 2016 39 00 1A"]
+    with starte_kataster(kataster) as k, starte_server(tmp_path, flurstueck_quelle=k.url) as url:
+        lege_schlag_an(url)
+        assert lies_ein(url, zeilen, bestockt=None).status_code == 303
+        warte_auf_flurstuecke(url)
+        requests.post(f"{url}/api/v1/logs", data=fahrt().jsonl(), timeout=20, headers=LOGGER)
+        warte_auf_auswertung(url)
+        assert set(stunden_je_sorte(zeiten_csv(url))) == {"Bl. Spätburgunder", "Chardonnay"}
+        fremd = rebflaechen(tmp_path)[(12, 0, 1)]["id"]
+        hand = {"device": "Handarbeit", "datum": "2025-11-14", "schlag_id": schlag_nr(url),
+                "beginn": "08:00", "ende": "12:00", "rebflaeche_id": fremd}
+        antwort = requests.post(f"{url}/einsatz", headers=TOKEN, data=hand, timeout=20)
+        assert antwort.status_code == 400 and "liegt nicht in diesem Schlag" in antwort.text
+        # im Formular steht sie unter "in keinem Schlag", die anderen unter ihrem Schlag
+        formular = requests.get(f"{url}/einsatz?tag=2025-11-14", headers=TOKEN, timeout=10).text
+        assert 'label="Schlag 12 Am Berg"' in formular
+        assert 'label="in keinem Schlag dieses Jahres"' in formular
+
+
+def test_nachgelieferte_daten_aendern_die_verteilung_wie_in_einem_stueck(tmp_path):
+    """Kommt ein Stück der Fahrspur später, darf ein Blick in die Auswertung dazwischen das
+    Ergebnis nicht festhalten: Es zählt, was am Ende da ist."""
+    kopf, *daten = fahrt().jsonl().decode().splitlines()
+    n = len(daten)
+    mitte, rest = daten[n // 6: n // 2], daten[: n // 6] + daten[n // 2:]
+    ergebnis = {}
+    for name in ("mit_blick", "ohne_blick"):
+        ordner = tmp_path / name
+        ordner.mkdir()
+        with starte_kataster(ZWEI_KATASTER) as k, starte_server(
+                ordner, flurstueck_quelle=k.url) as url:
+            lege_schlag_an(url)
+            assert lies_ein(url, ZWEI, bestockt=None).status_code == 303
+            warte_auf_flurstuecke(url)
+            for teil in (rest, mitte):
+                antwort = requests.post(f"{url}/api/v1/logs", timeout=20, headers=LOGGER,
+                                        data=("\n".join([kopf, *teil]) + "\n").encode())
+                assert antwort.json()["status"] == "ok"
+                warte_auf_auswertung(url)
+                if name == "mit_blick":
+                    zeiten_csv(url)
+            ergebnis[name] = stunden_je_sorte(zeiten_csv(url))
+    assert ergebnis["mit_blick"] == ergebnis["ohne_blick"]
+
+
+def test_einsatz_von_hand_mit_rebflaeche_und_schaetzung_nach_flaeche(mit_fahrt, tmp_path):
+    url = mit_fahrt
+    r = rebflaechen(tmp_path)
+    chardonnay = r[(11, 0, 1)]["id"]
+    schlag = schlag_nr(url)
+    hand = {"device": "Handarbeit", "datum": "2025-11-14", "schlag_id": schlag, "beginn": "08:00",
+            "ende": "12:00", "fahrer": "Anna", "arbeitsgang": "Rebschnitt"}
+    # von der Rebfläche aus: Schlag und Rebfläche sind vorbelegt
+    formular = requests.get(f"{url}/einsatz", params={"rebflaeche": chardonnay, "tag": "2025-11-14"},
+                            headers=TOKEN, timeout=10).text
+    assert f'<option value="{chardonnay}" selected>' in formular
+    assert f'<option value="{schlag}" selected>' in formular
+    assert f'name="von_rebflaeche" value="{chardonnay}"' in formular
+    assert f'href="/einsatz?rebflaeche={chardonnay}"' in requests.get(
+        f"{url}/kartei/flaeche?id={chardonnay}", headers=TOKEN, timeout=20).text
+
+    def trage_ein(**zusatz):
+        return requests.post(f"{url}/einsatz", headers=TOKEN, data={**hand, **zusatz}, timeout=20,
+                             allow_redirects=False)
+
+    for unsinn in ("999", "²", "١", "1 OR 1=1"):
+        assert trage_ein(rebflaeche_id=unsinn).status_code == 400, unsinn
+    # gespeichert geht es zurück zur Rebfläche; "noch einen" öffnet das Formular wieder
+    zurueck = trage_ein(rebflaeche_id=chardonnay, von_rebflaeche=chardonnay)
+    assert zurueck.headers["location"] == f"/kartei/flaeche?id={chardonnay}&jahr=2025"
+    weiter = trage_ein(beginn="13:00", ende="15:00", aktion="weiter")   # ohne Rebfläche
+    assert weiter.headers["location"] == "/einsatz?tag=2025-11-14&device=Handarbeit"
+    zeilen = [z for z in zeiten_csv(url) if z["Schlepper"] == "Handarbeit"]
+    gewaehlt = [z for z in zeilen if z["Zuordnung"] == "von Hand gewählt"]
+    assert [(z["Sorte"], z["Arbeitszeit (h)"]) for z in gewaehlt] == [("Chardonnay", "4,00")]
+    # ohne Angabe und ohne Fahrspur: je zur Hälfte, denn beide Rebflächen sind gleich groß
+    geschaetzt = sorted((z["Sorte"], z["Arbeitszeit (h)"]) for z in zeilen
+                        if z["Zuordnung"] == "nach Fläche geschätzt")
+    assert geschaetzt == [("Bl. Spätburgunder", "1,00"), ("Chardonnay", "1,00")]
+    seite = requests.get(f"{url}/kartei/zeiten", headers=TOKEN, timeout=30, params=NOVEMBER).text
+    assert "2:00 h sind <b>geschätzt</b>" in seite and "Rebschnitt" in seite
+    # auf der Seite der Rebfläche steht ihre Arbeitszeit dieses Jahres
+    einzeln = requests.get(f"{url}/kartei/flaeche?id={chardonnay}&jahr=2025", headers=TOKEN,
+                           timeout=20).text
+    assert "Rebschnitt" in einzeln and "von Hand gewählt" in einzeln and "14.11.2025" in einzeln
+    # beim Ändern ist die gewählte Rebfläche vorbelegt und bleibt nach dem Speichern stehen
+    start = next(e["start"] for e in requests.get(
+        f"{url}/api/v1/einsaetze", headers=TOKEN, timeout=10).json() if e["rebflaeche_id"])
+    aendern = requests.get(f"{url}/einsatz", params={"device": "Handarbeit", "zeit": int(start)},
+                           headers=TOKEN, timeout=10).text
+    assert f'<option value="{chardonnay}" selected>' in aendern
+    assert trage_ein(rebflaeche_id=chardonnay, bisher=int(start), ende="11:00").status_code == 303
+    assert [z["Arbeitszeit (h)"] for z in zeiten_csv(url) if z["Zuordnung"] == "von Hand gewählt"
+            ] == ["3,00"]
+    # zwei gleiche Einsätze von Hand (zwei Leute, gleiche Zeit) zählen beide
+    assert trage_ein(beginn="13:00", ende="15:00").status_code == 303
+    assert sum(float(z["Arbeitszeit (h)"].replace(",", ".")) for z in zeiten_csv(url)
+               if z["Zuordnung"] == "nach Fläche geschätzt") == pytest.approx(4.0)
+    db = Datenbank(tmp_path / "winetrack.sqlite")
+    fremd = dict(r[(11, 0, 1)])
+    assert liegt_im_schlag(db, fremd, schlag) is True
+    assert liegt_im_schlag(db, {**fremd, "geometrie": None, "flurstueck_geometrie": json.dumps(
+        [Polygon(rechteck(5000, 0, 5050, 50)).als_json()])}, schlag) is False
+    assert liegt_im_schlag(db, {**fremd, "geometrie": None, "flurstueck_geometrie": None},
+                           schlag) is None
+
+
+def test_zwei_einsaetze_eines_schleppers_bekommen_nie_denselben_beginn(mit_fahrt):
+    """Beim Ändern wird nur der geänderte Einsatz selbst von der Prüfung auf Überschneidung
+    ausgenommen, nicht jeder, der den alten Zeitpunkt berührt."""
+    url = mit_fahrt
+    (einsatz,) = requests.get(f"{url}/api/v1/einsaetze", headers=TOKEN, timeout=10).json()
+    formular = requests.get(f"{url}/einsatz", headers=TOKEN, timeout=10, params={
+        "device": "schlepper1", "zeit": int(einsatz["start"]) + 1}).text
+    beginn = re.search(r'name="beginn" value="([^"]+)"', formular).group(1)
+
+    def um(sekunden):
+        h, m, s = (int(x) for x in beginn.split(":"))
+        t = h * 3600 + m * 60 + s + sekunden
+        return f"{t // 3600:02d}:{t % 3600 // 60:02d}:{t % 60:02d}"
+
+    def sende(**felder):
+        return requests.post(f"{url}/einsatz", headers=TOKEN, timeout=20, allow_redirects=False, data={
+            "device": "schlepper1", "datum": einsatz["tag"], "schlag_id": einsatz["schlag_id"],
+            **felder}).status_code
+
+    assert sende(bisher=int(einsatz["start"]) + 1, beginn=um(10), ende=um(300)) == 303
+    assert sende(beginn=um(300), ende=um(600)) == 303      # direkt anschließend ist erlaubt
+    zweiter = requests.get(f"{url}/api/v1/einsaetze", headers=TOKEN, timeout=10).json()[1]
+    # der Zeitpunkt, an dem beide sich berühren, meint den ersten: Er darf nicht auf den
+    # zweiten geschoben werden
+    assert sende(bisher=int(zweiter["start"]), beginn=um(300), ende=um(500)) == 400
+    assert requests.get(f"{url}/kartei/zeiten", headers=TOKEN, timeout=30,
+                        params=NOVEMBER).status_code == 200
+
+
+def test_ohne_rebflaechen_bleibt_die_auswertung_leer_aber_bedienbar(tmp_path):
+    with starte_server(tmp_path) as url:
+        seite = requests.get(f"{url}/kartei/zeiten", headers=TOKEN, timeout=20)
+        assert seite.status_code == 200 and "Noch keine Rebflächen" in seite.text
+        assert requests.get(f"{url}/kartei/zeiten.csv", headers=TOKEN, timeout=20).status_code == 200
+        # das Formular für Einsätze von Hand zeigt dann kein Feld für die Rebfläche
+        assert "rebflaeche_id" not in requests.get(f"{url}/einsatz", headers=TOKEN, timeout=10).text
+        # mit Einsätzen, aber ohne Rebflächen: nichts zuzuordnen, und nichts wird gespeichert
+        lege_schlag_an(url)
+        requests.post(f"{url}/api/v1/logs", data=fahrt().jsonl(), timeout=20, headers=LOGGER)
+        warte_auf_auswertung(url)
+        assert {z["Sorte"] for z in zeiten_csv(url)} == {"ohne Rebfläche"}
+
+
+def test_verteilung_bleibt_wenn_die_rohpositionen_geloescht_sind(mit_fahrt, tmp_path):
+    """Nach der Löschfrist gibt es keine Fahrspur mehr: Die früher berechnete Verteilung
+    ist dann genauer als eine Schätzung nach Fläche und bleibt, auch nach neuer Teilung."""
+    url = mit_fahrt
+    vorher = zeiten_csv(url)
+    db = Datenbank(tmp_path / "winetrack.sqlite")
+    assert db.loesche_punkte_vor(1e12) > 0
+    teile_links(url)
+    danach = zeiten_csv(url)
+    assert {z["Zuordnung"] for z in danach} == {"Fahrspur"}
+    assert stunden_je_sorte(danach) == stunden_je_sorte(vorher)

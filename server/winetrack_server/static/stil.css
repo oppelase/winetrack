@@ -138,6 +138,10 @@ table { border-collapse: collapse; width: 100%; font-size: 14px; }
 th, td { border-bottom: 1px solid var(--linie); padding: .5rem .6rem; text-align: left; vertical-align: top; }
 th { font-family: var(--schild); font-size: 11px; font-weight: 400; letter-spacing: .12em;
      text-transform: uppercase; color: var(--bronze); border-bottom-color: var(--bronze); white-space: nowrap; }
+.farbfleck { display: inline-block; width: .9rem; height: .65rem; }
+table.zeiten tr.summe th { text-align: left; border-top: 2px solid currentColor; }
+table.zeiten tr.summe th.zahl { text-align: right; }
+table.zeiten small { font-weight: 400; }
 @media (hover: hover) { tr:hover td { background: var(--creme-hell); } }
 td.zahl, th.zahl { text-align: right; font-variant-numeric: tabular-nums; }
 td form { margin: 0; }
@@ -172,6 +176,8 @@ body.anmelden { background: var(--creme-hell); min-height: 100vh; display: flex;
 
 /* ------------------------------------------------- Handy und Tablet hochkant */
 @media (max-width: 52rem) {
+  .nur-breit { display: none; }
+  table.zeiten th, table.zeiten td { white-space: normal; padding-left: .3rem; padding-right: .3rem; }
   .marke { font-size: 1.7rem; }
   .marke small { margin-top: 3px; }
   h2 { font-size: 1.6rem; margin-top: 2rem; }

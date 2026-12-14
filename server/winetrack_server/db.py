@@ -16,6 +16,8 @@ from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
+import numpy as np
+
 from .auswertung import Einsatz, Fahrt, Punkt, Schlag
 from .geo import Polygon
 from .pflanzenschutz import BbchEintrag, Historie, Mittel, kupfer_kg_ha
@@ -267,6 +269,22 @@ CREATE TABLE IF NOT EXISTS pacht_flurstuecke (
     nenner INTEGER NOT NULL,
     PRIMARY KEY (vertrag_id, gemarkung_nr, flur, zaehler, nenner)
 ) WITHOUT ROWID;
+-- Wie sich die Arbeitszeit eines Einsatzes auf die Rebflächen verteilt. Der Einsatz selbst
+-- bleibt unberührt; verwiesen wird über Schlepper, Beginn, Ende und Schlag, weil Einsätze
+-- bei jeder Auswertung neue Nummern bekommen. "stand" ist die Kennung der Umrisse der
+-- Rebflächen, "n_punkte" die Zahl der Positionen des Einsatzes, mit denen gerechnet wurde.
+CREATE TABLE IF NOT EXISTS einsatz_rebflaechen (
+    device TEXT NOT NULL,
+    start REAL NOT NULL,
+    ende REAL NOT NULL,
+    schlag_id INTEGER NOT NULL,
+    rebflaeche_id INTEGER NOT NULL,          -- 0: keiner Rebfläche zuzuordnen
+    anteil REAL NOT NULL,                    -- Anteil an der Arbeitszeit, zusammen 1
+    art TEXT NOT NULL,                       -- gps, ungeteilt oder geschaetzt
+    n_punkte INTEGER NOT NULL,
+    stand TEXT NOT NULL,
+    PRIMARY KEY (device, start, ende, schlag_id, rebflaeche_id)
+) WITHOUT ROWID;
 -- Logger, die der Chef in der Oberfläche angelegt hat. Vom Schlüssel steht nur der
 -- Prüfwert hier. Logger werden nie gelöscht, nur gesperrt: Einsätze hängen am Namen.
 CREATE TABLE IF NOT EXISTS logger (
@@ -294,6 +312,8 @@ _NACHTRAEGE = [
     ("ps_anwendungen", "storniert_von", "TEXT NOT NULL DEFAULT ''"),
     # Zeitpunkt, zu dem für einen von Hand korrigierten Tag noch Daten eingegangen sind
     ("manuelle_tage", "neue_daten", "REAL"),
+    # Von Hand gewählte Rebfläche eines Einsatzes (sonst entscheidet die Fahrspur)
+    ("einsaetze", "rebflaeche_id", "INTEGER"),
     # Rebflächen: ökologisch bewirtschaftet, und seit wann die Umstellung läuft (JJJJ-MM-TT)
     ("rebflaechen", "bio", "INTEGER NOT NULL DEFAULT 0"),
     ("rebflaechen", "umstellung_seit", "TEXT NOT NULL DEFAULT ''"),
@@ -498,6 +518,18 @@ class Datenbank:
             for z in zeilen
         ]
 
+    def lade_spur(self, device: str, von: float, bis: float
+                  ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Zeit, Ostwert und Nordwert der Positionen als Zahlenfelder: braucht auch bei sehr
+        vielen Positionen wenig Speicher."""
+        with self.verbindung() as con:
+            werte = np.fromiter(
+                (wert for zeile in con.execute(
+                    "SELECT t, e, n FROM punkte WHERE device = ? AND t >= ? AND t < ? "
+                    "ORDER BY t", (device, von, bis)) for wert in zeile), dtype=float)
+        feld = werte.reshape(-1, 3)
+        return feld[:, 0], feld[:, 1], feld[:, 2]
+
     def hat_punkte(self, device: str, von: float, bis: float) -> bool:
         with self.verbindung() as con:
             return con.execute("SELECT 1 FROM punkte WHERE device = ? AND t >= ? AND t < ? "
@@ -597,17 +629,19 @@ class Datenbank:
                             (device, tag))
 
     def speichere_einsatz(self, einsatz_id: int | None, device: str, tag: str, e: Einsatz,
-                          bemerkung: str = "") -> int:
-        """Legt einen Einsatz von Hand an oder ändert ihn."""
+                          bemerkung: str = "", rebflaeche_id: int | None = None) -> int:
+        """Legt einen Einsatz von Hand an oder ändert ihn. Mit ``rebflaeche_id`` zählt seine
+        Arbeitszeit ganz für diese Rebfläche."""
         werte = (device, tag, e.schlag_id, e.start, e.ende, e.brutto_s, e.pause_s, e.stand_s,
                  e.netto_s, e.fahrer, e.geraet, ",".join(e.hinweise), e.n_punkte, e.arbeitsgang,
-                 bemerkung)
+                 bemerkung, rebflaeche_id)
         with self.verbindung() as con:
             if einsatz_id:
                 cur = con.execute(
                     "UPDATE einsaetze SET device=?, tag=?, schlag_id=?, start=?, ende=?, "
                     "brutto_s=?, pause_s=?, stand_s=?, netto_s=?, fahrer=?, geraet=?, hinweise=?, "
-                    "n_punkte=?, arbeitsgang=?, bemerkung=?, manuell=1 WHERE id=?",
+                    "n_punkte=?, arbeitsgang=?, bemerkung=?, rebflaeche_id=?, manuell=1 "
+                    "WHERE id=?",
                     (*werte, einsatz_id))
                 if cur.rowcount == 0:
                     raise KeyError(einsatz_id)
@@ -615,7 +649,7 @@ class Datenbank:
             cur = con.execute(
                 "INSERT INTO einsaetze (device, tag, schlag_id, start, ende, brutto_s, pause_s, "
                 "stand_s, netto_s, fahrer, geraet, hinweise, n_punkte, arbeitsgang, bemerkung, "
-                "manuell) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)", werte)
+                "rebflaeche_id, manuell) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)", werte)
             return int(cur.lastrowid or 0)
 
     def einsaetze_im_zeitraum(self, device: str, start: float, ende: float) -> list[dict]:
@@ -1225,6 +1259,46 @@ class Datenbank:
             return con.execute(
                 f"UPDATE rebflaechen SET bio = ?, umstellung_seit = ? WHERE {wo}",
                 (int(bio), umstellung_seit, *werte)).rowcount
+
+    # ---------------------------------- Arbeitszeit je Rebfläche (Verteilung)
+
+    def verteilungen(self, von: float, bis: float
+                     ) -> dict[tuple[str, float, float, int], list[dict]]:
+        """Gespeicherte Verteilungen der Einsätze, die in der Zeitspanne beginnen, je
+        Schlepper, Beginn, Ende und Schlag."""
+        ergebnis: dict[tuple[str, float, float, int], list[dict]] = {}
+        with self.verbindung() as con:
+            for z in con.execute(
+                    "SELECT device, start, ende, schlag_id, rebflaeche_id, anteil, art, "
+                    "n_punkte, stand FROM einsatz_rebflaechen WHERE start >= ? AND start <= ? "
+                    "ORDER BY rebflaeche_id", (von, bis)):
+                ergebnis.setdefault((z["device"], z["start"], z["ende"], z["schlag_id"]),
+                                    []).append(dict(z))
+        return ergebnis
+
+    def speichere_verteilungen(
+            self,
+            neu: dict[tuple[str, float, float, int], tuple[int, list[tuple[int, float, str]]]],
+            stand: str, verwaist: list[tuple[str, float, float, int]] | None = None) -> None:
+        """Speichert Verteilungen (je Schlepper, Beginn, Ende und Schlag: Zahl der Positionen
+        und die Teile aus Rebfläche, Anteil und Art) und entfernt die von Einsätzen, die es
+        nicht mehr gibt."""
+        with self.verbindung() as con:
+            con.executemany(
+                "DELETE FROM einsatz_rebflaechen WHERE device = ? AND start = ? AND ende = ? "
+                "AND schlag_id = ?", [*(verwaist or []), *neu])
+            con.executemany(
+                "INSERT INTO einsatz_rebflaechen (device, start, ende, schlag_id, rebflaeche_id, "
+                "anteil, art, n_punkte, stand) VALUES (?,?,?,?,?,?,?,?,?)",
+                [(*schluessel, rebflaeche_id, anteil, art, n_punkte, stand)
+                 for schluessel, (n_punkte, teile) in neu.items()
+                 for rebflaeche_id, anteil, art in teile])
+
+    def schlag_polygone(self, schlag_id: int) -> list[Polygon]:
+        with self.verbindung() as con:
+            z = con.execute("SELECT geometrie FROM schlaege WHERE id = ?",
+                            (schlag_id,)).fetchone()
+        return [Polygon.aus_json(p) for p in json.loads(z["geometrie"])] if z else []
 
     def setze_teilflaechen(self, flurstueck: tuple[int, int, int, int],
                            geometrien: dict[int, str | None]) -> None:
